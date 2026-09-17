@@ -145,8 +145,15 @@ DEFAULT_TOPIC_BASE = _setting(element_configuration.get, "topics", "baremetal_ba
 # opt-in is a decision rust.py may take and this file may not. See PLAN-101.01.
 # `Baremetal:Manager/` holds the shared list, two directories up and then
 # into the module folder. It sat at the node root until 2026-09-04.
-sys.path.insert(0, os.path.abspath(
-    os.path.join(SCRIPT_DIR, "..", "..", "Baremetal:Manager")))
+# That is the image's spelling (`/opt/apk/BareMetal/Monitor Probes/<probe>`).
+# In a checkout this probe is `APK:plugin:DESKTOP_MONITOR/SRC` since
+# 2026-09-17, so two up is `POD:APK/` and the list is in `APK:BareMetal/SRC/`.
+for _manager in (
+        os.path.join(SCRIPT_DIR, "..", "..", "APK:BareMetal", "SRC",
+                     "Baremetal:Manager"),
+        os.path.join(SCRIPT_DIR, "..", "..", "Baremetal:Manager")):
+    if os.path.isdir(_manager):
+        sys.path.insert(0, os.path.abspath(_manager))
 import mqtt_broker_discovery
 
 
