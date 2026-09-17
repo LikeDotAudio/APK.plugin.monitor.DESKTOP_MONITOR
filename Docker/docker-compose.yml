@@ -1,0 +1,41 @@
+# APK:plugin:DESKTOP_MONITOR — host telemetry (CPU, RAM, disks, network, uptime), one container.
+#     docker compose -f 'APK:PODS/POD:APK/APK:plugin:DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
+# Normally started with the other plugins, by node role (see APK:plugins:Build):
+#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'APK:PODS/POD:APK/APK:plugins:Build/Docker/docker-compose.yml' up -d
+# The capability floor, the broker variables and the volumes are the base
+# service in APK:plugins:Build/Docker/plugin-base.yml; this file says only what
+# is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
+
+# ONE PROJECT WITH THE REST (`apk-audio`), so the plugins clump with the node.
+name: apk-audio
+
+services:
+  desktop-monitor:
+    extends:
+      file: "../../APK:plugins:Build/Docker/plugin-base.yml"
+      service: plugin-host
+    # The Python image: the probe is a script, not a runner binary.
+    build:
+      target: plugins-python
+    image: apk-plugins-python:local
+    container_name: Plugin-DESKTOP_MONITOR
+    # NO PROFILE, ON PURPOSE: every node reports itself as a machine, whatever
+    # role it plays, so this starts with any COMPOSE_PROFILES at all. It was a
+    # roster entry enabled on every node for the same reason.
+    working_dir: "/opt/apk/BareMetal/Monitor Probes/Linux Desktop Monitor"
+    command: ["python3", "linux_desktop_monitor.py", "--broker", "${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}", "--port", "${APK_BAREMETAL_MQTT_PORT:-1883}"]
+    # HOST NETWORKING IS THE MEASUREMENT: the interface counters and the
+    # hostname it reports are the host's only in the host's network namespace.
+    # /proc's CPU, memory and load are not namespaced and read true either way.
+    # Not built on apk-plugin-runner, so there is no health file to read; the
+    # base check would report it unhealthy for ever.
+    healthcheck:
+      disable: true
+
+volumes:
+  # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.
+  apk-audio-logs:
+    name: apk-audio-logs
+    external: true
+  mac-lookup-cache:
+    name: apk-audio-mac-lookup-cache
