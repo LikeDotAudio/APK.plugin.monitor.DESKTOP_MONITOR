@@ -4,7 +4,7 @@ Host telemetry — CPU, RAM, disks, network, temperatures, uptime — one contai
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a script from the shared `plugins-python` image built by `APK:plugins:Build` |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a script from the shared `plugins-python` image built by `APK:discovery` |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.monitor.DESKTOP_MONITOR.git) — script `SRC/linux_desktop_monitor.py`; the plugin image copies `SRC/` in |
 | **Profile** | none — every node |
 | **Talks to** | the broker; the host's `/proc` and network namespace |

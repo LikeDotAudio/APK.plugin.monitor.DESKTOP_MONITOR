@@ -155,6 +155,15 @@ for _manager in (
     if os.path.isdir(_manager):
         sys.path.insert(0, os.path.abspath(_manager))
 import mqtt_broker_discovery
+# `incoming/api` — the shared self-description every plugin publishes, so this
+# probe appears in `GET /plugins` on the node beside the twenty-three Rust ones.
+# SAME DIRECTORY AS mqtt_broker_discovery, so the sys.path entry above is the
+# only one either import needs. A probe that cannot find it still runs: the API
+# is commentary, and losing it must not cost the telemetry this probe exists for.
+try:
+    import apk_plugin_api
+except ImportError:                                     # pragma: no cover
+    apk_plugin_api = None
 
 
 def broker_candidates():
@@ -172,6 +181,19 @@ class LinuxDesktopMonitorProbe:
         self.interval = interval
         self.topic_base = topic_base or DEFAULT_TOPIC_BASE
         self.client_id = client_id or f"APK_LinuxDesktopMonitor_{self.hostname}"
+        # THE TOKEN IS THE BUS SPELLING, not the class name: `GET /plugins/
+        # desktop_monitor` and the `[section]` a config.ini would use are the
+        # same word, which is the rule every Rust plugin's `token` follows.
+        # The config reported is the one this probe is RUNNING on — the overlay
+        # already resolved, not the file on disk — because which of the two
+        # config.ini files won is exactly the question the field answers.
+        self.api = apk_plugin_api.PluginApi(
+            "desktop_monitor",
+            config={"monitor": {"interval_s": interval, "topic_base": self.topic_base}},
+            config_source=LOCAL_CONFIG,
+            broker_host=broker or "",
+            broker_port=port or 0,
+        ) if apk_plugin_api else None
         
         self.probe_topic = f"{self.topic_base}/MonitorProbes/LinuxDesktop/{self.hostname}"
         self.telemetry_topic = f"{self.probe_topic}/telemetry"
@@ -414,10 +436,30 @@ class LinuxDesktopMonitorProbe:
 
             self.client.subscribe(self.control_topic)
             print(f"📥 Subscribed control -> {self.control_topic}")
+
+            # ON EVERY CONNECT, NOT ONCE, for the two reasons the Rust runner
+            # gives at the same place: a broker that lost its retained store has
+            # lost the description too, and a subscription does not survive a
+            # reconnect with a clean session.
+            if self.api:
+                self.api.broker_host = self.broker or self.api.broker_host
+                self.api.broker_port = self.port or self.api.broker_port
+                self.api.attach(self.client)
+                self.api.publish(self.client, **self.api_fields())
+                print(f"📡 Published API -> {apk_plugin_api.api_topic(self.api.token)}")
         else:
             print(f"❌ Connection failed with code {rc}")
 
+    def api_fields(self) -> dict:
+        """The live half of the description, gathered where the probe knows it."""
+        return {"agents": ["telemetry"], "presence_online": 0}
+
     def on_message(self, client, userdata, message):
+        # BEFORE THE JSON PARSE. `api_get` is a press, not a document — its
+        # payload is `1` — so letting it fall through to the control vocabulary
+        # would log a parse warning on every refresh.
+        if self.api and self.api.handle(message, **self.api_fields()):
+            return
         try:
             payload = json.loads(message.payload.decode('utf-8'))
             print(f"📩 Control message received on [{message.topic}]: {payload}")
