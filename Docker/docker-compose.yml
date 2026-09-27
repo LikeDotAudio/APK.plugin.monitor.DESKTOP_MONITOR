@@ -1,4 +1,4 @@
-# APK:plugin:DESKTOP_MONITOR — host telemetry (CPU, RAM, disks, network, temperatures, uptime), one container.
+# PLUGIN:DESKTOP_MONITOR — host telemetry (CPU, RAM, disks, network, temperatures, uptime), one container.
 #     docker compose -f 'PODS/POD:THICK/plugin/PLUGIN:DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
 #     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD:THICK/discovery/Docker/docker-compose.yml' up -d
