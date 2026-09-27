@@ -1,10 +1,10 @@
-# APK:plugin:DESKTOP_MONITOR — host telemetry (CPU, RAM, disks, network, uptime), one container.
-#     docker compose -f 'APK:PODS/POD:APK_THICK/APK:plugin:DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
+# APK:plugin:DESKTOP_MONITOR — host telemetry (CPU, RAM, disks, network, temperatures, uptime), one container.
+#     docker compose -f 'PODS/POD:THICK/plugin/PLUGIN:DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
-#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'APK:PODS/POD:APK_THICK/discovery/Docker/docker-compose.yml' up -d
-# The capability floor, the broker variables and the volumes are the base
-# service in discovery/Docker/plugin-base.yml; this file says only what
-# is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
+#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD:THICK/discovery/Docker/docker-compose.yml' up -d
+# The image, the capability floor, the broker variables and the healthcheck are
+# the base service in discovery/Docker/plugin-base.yml; this file says only
+# what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
 
 # ONE PROJECT WITH THE REST (`apk-audio`), so the plugins clump with the node.
 name: apk-audio
@@ -14,23 +14,23 @@ services:
     extends:
       file: "../../../discovery/Docker/plugin-base.yml"
       service: plugin-host
-    # The Python image: the probe is a script, not a runner binary.
-    build:
-      target: plugins-python
-    image: apk-plugins-python:local
     container_name: Plugin-DESKTOP_MONITOR
+    # A runner binary in the default plugin image since the Rust port; it was
+    # the one script in `apk-plugins-python:local`. The broker comes from the
+    # base's MQTT_HOST / MQTT_PORT, not from flags.
+    command: ["apk-desktop-monitor"]
     # NO PROFILE, ON PURPOSE: every node reports itself as a machine, whatever
     # role it plays, so this starts with any COMPOSE_PROFILES at all. It was a
     # roster entry enabled on every node for the same reason.
-    working_dir: "/opt/apk/BareMetal/Monitor Probes/Linux Desktop Monitor"
-    command: ["python3", "linux_desktop_monitor.py", "--broker", "${APK_BAREMETAL_MQTT_HOST:-127.0.0.1}", "--port", "${APK_BAREMETAL_MQTT_PORT:-1883}"]
-    # HOST NETWORKING IS THE MEASUREMENT: the interface counters and the
-    # hostname it reports are the host's only in the host's network namespace.
-    # /proc's CPU, memory and load are not namespaced and read true either way.
-    # Not built on apk-plugin-runner, so there is no health file to read; the
-    # base check would report it unhealthy for ever.
-    healthcheck:
-      disable: true
+    #
+    # HOST NETWORKING IS THE MEASUREMENT (the base's `plugin-host` gives it):
+    # the interface addresses and counters, and the hostname it reports, are
+    # the host's only in the host's network and UTS namespaces. /proc's CPU,
+    # memory and load are not namespaced and read true either way. Disks are
+    # the exception: /proc/self/mounts is the CONTAINER's mount table, so
+    # storage.partitions lists what is mounted into it, as it always did.
+    #
+    # No cap_add: reading /proc and /sys needs none.
 
 volumes:
   # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which is up first.

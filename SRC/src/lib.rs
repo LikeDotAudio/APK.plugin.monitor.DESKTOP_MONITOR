@@ -1,0 +1,501 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+//! `apkaudio-desktop-monitor` — the host this node runs on, as a machine:
+//! CPU, memory, disks, network, temperatures, uptime.
+//!
+//! Was `linux_desktop_monitor.py` (psutil + paho-mqtt), the one plugin in the
+//! Python image. Ported so it runs on the default plugin image under the
+//! runner like every other plugin — one restart domain, a health file, the
+//! self test and `incoming/api` for free — and so the arithmetic behind every
+//! gauge is in a file `cargo test` can check (see [`procfs`]).
+//!
+//! # Topics
+//!
+//! ```text
+//! {topic_base}/{probe_path}/{hostname}/telemetry  ← one sample, every `interval` s (not retained)
+//! {topic_base}/{probe_path}/{hostname}/status     ← online / offline document (retained, and the Will)
+//! {topic_base}/{probe_path}/{hostname}/control    → {"command": "refresh" | "ping" | "set_interval", "value": n}
+//! ```
+//!
+//! With the shipped config that is `APK.audio/System/BareMetal/MonitorProbes/
+//! LinuxDesktop/<host>/…`, the address the Python probe used — the
+//! multiviewer, the NMOS bridge and the topic grammar all name it.
+//!
+//! # Why this agent keeps its own broker session
+//!
+//! The runner's session already has a Last Will: `incoming/state =
+//! unavailable`, which says the PLUGIN is gone. The status document here says
+//! something the runner cannot — which host stopped reporting, since when its
+//! connection had been up, and whether it left on purpose — and a Will is one
+//! per session. So this is a second session, with this probe's Will on it,
+//! exactly as the Python probe had.
+//!
+//! # Why a signal is caught
+//!
+//! `graceful_shutdown` is the one offline document that can be stamped with a
+//! truthful `at`. The Python probe wrote it only on Ctrl+C: as a container's
+//! PID 1 with no SIGTERM handler, `docker stop` waited ten seconds and killed
+//! it, and the Will spoke instead. SIGTERM and SIGINT both land here now, so a
+//! stopped container says it was stopped.
+
+pub mod host;
+pub mod procfs;
+pub mod self_test;
+pub mod telemetry;
+
+use rumqttc::{Client, Event, LastWill, MqttOptions, Outgoing, Packet, QoS};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// This crate's `config.ini`, baked in — the image holds binaries, not source
+/// trees. `APK_PLUGIN_CONFIG` overlays a file on it, as the runner does for
+/// the copy it publishes, so the two never disagree.
+pub const CONFIG_INI: &str = include_str!("../config.ini");
+
+/// Every `[desktop_monitor]` key this agent reads, read HERE and nowhere else.
+///
+/// NO DEFAULTS IN THIS FILE. The Python probe repeated every ini value as a
+/// `fallback=`, and a master config read from the wrong path went unnoticed
+/// for three days because the duplicates made a broken read look like a
+/// working one (PLAN-704.01). The compiled-in `config.ini` is always there, so
+/// a key missing from it is a build defect, and [`Settings::from_ini`] names
+/// it instead of papering over it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// `probe` in the status document.
+    pub name: String,
+    /// Seconds between samples.
+    pub interval: Duration,
+    /// The shortest interval `set_interval` may ask for.
+    pub min_interval: Duration,
+    pub topic_base: String,
+    /// The segments between `topic_base` and the host name.
+    pub probe_path: String,
+    /// Prefixed to the host name to make this session's MQTT client id.
+    pub client_id_prefix: String,
+    pub keep_alive: Duration,
+    pub qos: QoS,
+    /// Longest wait between two `tick()`s — must stay inside the runner's
+    /// stall window whatever `interval` is set to.
+    pub tick: Duration,
+    /// How long a shutdown waits for the goodbye to reach the broker.
+    pub shutdown_grace: Duration,
+    pub filters: telemetry::Filters,
+}
+
+impl Settings {
+    /// `[desktop_monitor]` out of `text`, or the names of the keys it lacks.
+    pub fn from_ini(text: &str) -> Result<Self, String> {
+        let config = apk_plugin_runner::ini_to_json(text);
+        let section = config
+            .as_object()
+            .and_then(|s| s.iter().find(|(name, _)| name.eq_ignore_ascii_case(self_test::MODULE)))
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default();
+        let mut missing = Vec::new();
+        let mut get = |k: &str| match section.get(k).and_then(Value::as_str) {
+            Some(v) => v.to_string(),
+            None => {
+                missing.push(k.to_string());
+                String::new()
+            }
+        };
+        let raw = [
+            "name", "interval", "min_interval", "topic_base", "probe_path", "client_id_prefix", "keep_alive", "qos",
+            "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces",
+        ]
+        .map(|k| (k, get(k)));
+        if !missing.is_empty() {
+            return Err(format!("[{}] is missing {}", self_test::MODULE, missing.join(", ")));
+        }
+        let v = |k: &str| raw.iter().find(|(key, _)| *key == k).map(|(_, v)| v.as_str()).unwrap_or("");
+        let secs = |k: &str| -> Result<Duration, String> {
+            v(k).parse::<f64>()
+                .ok()
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .map(Duration::from_secs_f64)
+                .ok_or_else(|| format!("{k} = {:?} is not a positive number of seconds", v(k)))
+        };
+        let qos = match v("qos") {
+            "0" => QoS::AtMostOnce,
+            "1" => QoS::AtLeastOnce,
+            "2" => QoS::ExactlyOnce,
+            other => return Err(format!("qos = {other:?} is not 0, 1 or 2")),
+        };
+        let metrics = list(v("metrics"));
+        if let Some(unknown) = metrics.iter().find(|m| !telemetry::SECTIONS.contains(&m.as_str())) {
+            return Err(format!("metrics names {unknown:?}; the sections are {}", telemetry::SECTIONS.join(", ")));
+        }
+        Ok(Settings {
+            name: v("name").to_string(),
+            interval: secs("interval")?,
+            min_interval: secs("min_interval")?,
+            topic_base: v("topic_base").trim_end_matches('/').to_string(),
+            probe_path: v("probe_path").trim_matches('/').to_string(),
+            client_id_prefix: v("client_id_prefix").to_string(),
+            keep_alive: secs("keep_alive")?,
+            qos,
+            tick: secs("tick_s")?,
+            shutdown_grace: secs("shutdown_grace_s")?,
+            filters: telemetry::Filters {
+                metrics,
+                filesystems: list(v("filesystems")),
+                exclude_interfaces: list(v("exclude_interfaces")),
+            },
+        })
+    }
+
+    /// The compiled-in config with `APK_PLUGIN_CONFIG`'s file laid over it —
+    /// a key the file sets wins, a key it leaves out keeps the compiled value.
+    pub fn load() -> Result<Self, String> {
+        let overlay = std::env::var("APK_PLUGIN_CONFIG").ok().and_then(|p| std::fs::read_to_string(p).ok());
+        Self::from_ini(&format!("{CONFIG_INI}\n{}", overlay.unwrap_or_default()))
+    }
+
+    /// `{topic_base}/{probe_path}/{hostname}` — everything under it is this host's.
+    pub fn probe_topic(&self, hostname: &str) -> String {
+        format!("{}/{}/{}", self.topic_base, self.probe_path, hostname)
+    }
+}
+
+/// A comma-separated config value as its items, blanks dropped.
+fn list(raw: &str) -> Vec<String> {
+    raw.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+/// The one status document, in one shape, for all three of its writers: the
+/// live `online` on every connect, the Will, and the graceful goodbye.
+///
+/// `at` is the only key that cannot be shared. A Will is composed once,
+/// before CONNECT, and fired by the broker arbitrarily later, so it carries no
+/// `at` at all — omitted, not null, because a present-but-empty key reads as
+/// one that failed (PLAN-852.01, PLAN-1012.01). `connected_at` is stamped once
+/// before CONNECT and never restamped, so it is truthful on all three.
+pub fn status_payload(
+    status: &str,
+    hostname: &str,
+    probe: &str,
+    connected_at: &str,
+    at: Option<&str>,
+    reason: Option<&str>,
+) -> Value {
+    let mut doc = json!({
+        "status": status,
+        "hostname": hostname,
+        "probe": probe,
+        "connected_at": connected_at,
+    });
+    if let Some(reason) = reason {
+        doc["reason"] = json!(reason);
+    }
+    if let Some(at) = at {
+        doc["at"] = json!(at);
+    }
+    doc
+}
+
+/// What a control message asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// `refresh` or `ping`: publish a sample now, off the schedule.
+    Refresh,
+    /// `set_interval`: the new interval in whole seconds, before the floor.
+    SetInterval(i64),
+    /// Parsed, but not a word this probe knows — ignored, as the Python did.
+    Unknown,
+}
+
+/// A control payload, the Python's vocabulary: `command` or `action`, and for
+/// `set_interval` a `value` that is a number or a numeric string (truncated,
+/// as Python's `int()` did). No `value` keeps the current interval.
+pub fn parse_command(payload: &[u8], current: Duration) -> Result<Command, String> {
+    let doc: Value = serde_json::from_slice(payload).map_err(|e| e.to_string())?;
+    let word = doc.get("command").or_else(|| doc.get("action")).and_then(Value::as_str);
+    Ok(match word {
+        Some("refresh") | Some("ping") => Command::Refresh,
+        Some("set_interval") => {
+            let seconds = match doc.get("value") {
+                None => current.as_secs() as i64,
+                Some(Value::Number(n)) => n
+                    .as_i64()
+                    .or_else(|| n.as_f64().map(|f| f.trunc() as i64))
+                    .ok_or("value is not a number")?,
+                Some(Value::String(s)) => s.trim().parse::<i64>().map_err(|e| format!("value {s:?}: {e}"))?,
+                Some(Value::Bool(b)) => i64::from(*b),
+                Some(other) => return Err(format!("value {other} is not a number")),
+            };
+            Command::SetInterval(seconds)
+        }
+        _ => Command::Unknown,
+    })
+}
+
+/// What reaches the sampling loop from the other threads.
+enum Wake {
+    Connected,
+    Control(Vec<u8>),
+    Shutdown,
+    Flushed,
+}
+
+/// The write end of the signal pipe; -1 until [`catch_stop_signals`] runs.
+static SIGNAL_PIPE: AtomicI32 = AtomicI32::new(-1);
+
+extern "C" fn on_stop_signal(_: libc::c_int) {
+    let fd = SIGNAL_PIPE.load(Ordering::Relaxed);
+    if fd >= 0 {
+        let byte = 1u8;
+        // SAFETY: write(2) is async-signal-safe; one byte into our own pipe.
+        unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
+    }
+}
+
+/// SIGTERM and SIGINT become a [`Wake::Shutdown`]. A signal handler may do
+/// almost nothing, so it writes one byte to a pipe and a plain thread turns
+/// the byte into a message — no polling, no flag checked on a timer.
+fn catch_stop_signals(wake: mpsc::Sender<Wake>) {
+    let mut fds = [0 as libc::c_int; 2];
+    // SAFETY: pipe(2) fills two descriptors we own for the life of the process.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        eprintln!("⚠️  [desktop_monitor] no signal pipe; a stop will be reported by the Will");
+        return;
+    }
+    SIGNAL_PIPE.store(fds[1], Ordering::Relaxed);
+    let handler = on_stop_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    // SAFETY: installing a handler that only calls write(2).
+    unsafe {
+        libc::signal(libc::SIGTERM, handler);
+        libc::signal(libc::SIGINT, handler);
+    }
+    let read_fd = fds[0];
+    std::thread::spawn(move || {
+        let mut byte = 0u8;
+        // SAFETY: a blocking one-byte read from our own pipe.
+        while unsafe { libc::read(read_fd, (&mut byte as *mut u8).cast(), 1) } != 1 {}
+        let _ = wake.send(Wake::Shutdown);
+    });
+}
+
+/// The probe. Never returns while it is working; returns only when its config
+/// will not load, which the runner turns into an exit.
+pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
+    let settings = match Settings::load() {
+        Ok(s) => s,
+        Err(why) => {
+            eprintln!("🛑 [desktop_monitor] config: {why}");
+            return;
+        }
+    };
+    let hostname = host::hostname();
+    let probe_topic = settings.probe_topic(&hostname);
+    let telemetry_topic = format!("{probe_topic}/telemetry");
+    let status_topic = format!("{probe_topic}/status");
+    let control_topic = format!("{probe_topic}/control");
+
+    // Stamped on the line above the Will because the Will must carry it and
+    // is composed first; a Will is read only at CONNECT, so it cannot be
+    // re-armed on a live session.
+    let connected_at = host::local_iso_now();
+    let will = status_payload("offline", &hostname, &settings.name, &connected_at, None, Some("connection_lost"));
+
+    let mut options =
+        MqttOptions::new(format!("{}{hostname}", settings.client_id_prefix), mqtt_host, mqtt_port);
+    options.set_keep_alive(settings.keep_alive);
+    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
+        options.set_credentials(username, password);
+    }
+    options.set_last_will(LastWill::new(&status_topic, will.to_string(), settings.qos, true));
+    let (client, mut connection) = Client::new(options, 64);
+    println!("🚀 [desktop_monitor] {} on {hostname} → {mqtt_host}:{mqtt_port}", settings.name);
+
+    let (wake_tx, wake) = mpsc::channel();
+    catch_stop_signals(wake_tx.clone());
+    {
+        let control_topic = control_topic.clone();
+        std::thread::spawn(move || {
+            let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+            for event in connection.iter() {
+                let Some(event) = apkaudio_contracts::broker_backoff::step(
+                    "desktop_monitor",
+                    &mut backoff,
+                    event,
+                    |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+                ) else {
+                    continue;
+                };
+                let message = match event {
+                    Event::Incoming(Packet::ConnAck(_)) => Wake::Connected,
+                    Event::Incoming(Packet::Publish(p)) if p.topic == control_topic => Wake::Control(p.payload.to_vec()),
+                    Event::Outgoing(Outgoing::Disconnect) => {
+                        let _ = wake_tx.send(Wake::Flushed);
+                        return;
+                    }
+                    _ => continue,
+                };
+                if wake_tx.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    let mut sampler = telemetry::Sampler::new(hostname.clone(), settings.filters.clone());
+    let mut interval = settings.interval;
+    let mut next_due = Instant::now();
+    let publish = |sampler: &mut telemetry::Sampler| {
+        let doc = sampler.sample();
+        let body = serde_json::to_string_pretty(&doc).unwrap_or_default();
+        let _ = client.try_publish(&telemetry_topic, settings.qos, false, body);
+        println!(
+            "📊 [{}] Telemetry published to '{telemetry_topic}' (CPU: {}%, RAM: {}%)",
+            host::local_clock(),
+            doc.pointer("/cpu/overall_percent").unwrap_or(&Value::Null),
+            doc.pointer("/memory/percent").unwrap_or(&Value::Null),
+        );
+    };
+    println!("🔄 [desktop_monitor] reporting every {}s", interval.as_secs_f64());
+
+    loop {
+        apk_plugin_runner::tick();
+        let now = Instant::now();
+        if now >= next_due {
+            publish(&mut sampler);
+            // From when it was due, not from now, so a slow sample does not
+            // drift the schedule; a missed slot is skipped, never replayed.
+            next_due += interval;
+            if next_due <= now {
+                next_due = now + interval;
+            }
+        }
+        let wait = next_due.saturating_duration_since(Instant::now()).min(settings.tick);
+        match wake.recv_timeout(wait) {
+            Ok(Wake::Connected) => {
+                let online = status_payload(
+                    "online",
+                    &hostname,
+                    &settings.name,
+                    &connected_at,
+                    Some(&host::local_iso_now()),
+                    None,
+                );
+                let _ = client.try_publish(&status_topic, settings.qos, true, online.to_string());
+                let _ = client.try_subscribe(&control_topic, settings.qos);
+                println!("⚡ [desktop_monitor] connected; status → {status_topic}, control ← {control_topic}");
+            }
+            Ok(Wake::Control(payload)) => match parse_command(&payload, interval) {
+                Ok(Command::Refresh) => publish(&mut sampler),
+                Ok(Command::SetInterval(seconds)) => {
+                    let floor = settings.min_interval.as_secs_f64();
+                    interval = Duration::from_secs_f64((seconds as f64).max(floor));
+                    println!("⏱️ [desktop_monitor] interval now {}s", interval.as_secs_f64());
+                }
+                Ok(Command::Unknown) => {
+                    println!("📩 [desktop_monitor] control: {}", String::from_utf8_lossy(&payload));
+                }
+                Err(why) => eprintln!("⚠️  [desktop_monitor] control payload not understood: {why}"),
+            },
+            Ok(Wake::Shutdown) => shut_down(&client, &wake, &settings, &status_topic, &hostname, &connected_at),
+            Ok(Wake::Flushed) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// The one offline document that can be stamped: it is written at the actual
+/// moment of leaving, so its `at` is a truthful time of death.
+fn shut_down(
+    client: &Client,
+    wake: &mpsc::Receiver<Wake>,
+    settings: &Settings,
+    status_topic: &str,
+    hostname: &str,
+    connected_at: &str,
+) -> ! {
+    println!("🛑 [desktop_monitor] stopping");
+    let goodbye = status_payload(
+        "offline",
+        hostname,
+        &settings.name,
+        connected_at,
+        Some(&host::local_iso_now()),
+        Some("graceful_shutdown"),
+    );
+    let _ = client.try_publish(status_topic, settings.qos, true, goodbye.to_string());
+    // Requests leave in order, so the goodbye is on the wire before the
+    // DISCONNECT that follows it — which is also what stops the broker firing
+    // the Will. Waiting for that DISCONNECT is waiting for the goodbye.
+    let _ = client.try_disconnect();
+    let deadline = Instant::now() + settings.shutdown_grace;
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match wake.recv_timeout(left) {
+            Ok(Wake::Flushed) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    println!("👋 [desktop_monitor] shut down cleanly");
+    std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shipped_config_loads_and_names_the_python_topics() {
+        let s = Settings::from_ini(CONFIG_INI).expect("config.ini carries every key");
+        assert_eq!(
+            s.probe_topic("APK-Shop"),
+            "APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop"
+        );
+        assert_eq!(s.interval, Duration::from_secs(5));
+        assert_eq!(s.filters.metrics.len(), telemetry::SECTIONS.len());
+        assert!(s.tick < Duration::from_secs(120), "the tick must beat the runner's stall window");
+    }
+
+    #[test]
+    fn a_missing_key_is_named_not_defaulted() {
+        let err = Settings::from_ini("[desktop_monitor]\ninterval = 5\n").unwrap_err();
+        assert!(err.contains("topic_base"), "{err}");
+    }
+
+    #[test]
+    fn an_overlay_key_wins_and_the_rest_survive() {
+        let s = Settings::from_ini(&format!("{CONFIG_INI}\n[desktop_monitor]\ninterval = 12\n")).unwrap();
+        assert_eq!(s.interval, Duration::from_secs(12));
+        assert_eq!(s.topic_base, "APK.audio/System/BareMetal");
+    }
+
+    #[test]
+    fn a_metric_that_is_not_a_section_is_refused() {
+        let text = CONFIG_INI.replace("metrics = ", "metrics = gpu, ");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("gpu"));
+    }
+
+    #[test]
+    fn the_will_carries_no_at_and_the_goodbye_does() {
+        let will = status_payload("offline", "h", "Linux Desktop Monitor", "T0", None, Some("connection_lost"));
+        assert!(will.get("at").is_none());
+        assert_eq!(will["reason"], "connection_lost");
+        assert_eq!(will["probe"], "Linux Desktop Monitor");
+        let online = status_payload("online", "h", "p", "T0", Some("T1"), None);
+        assert_eq!(online["at"], "T1");
+        assert!(online.get("reason").is_none());
+        assert_eq!(online["connected_at"], "T0");
+    }
+
+    #[test]
+    fn control_speaks_the_pythons_vocabulary() {
+        let five = Duration::from_secs(5);
+        assert_eq!(parse_command(br#"{"command":"refresh"}"#, five), Ok(Command::Refresh));
+        assert_eq!(parse_command(br#"{"action":"ping"}"#, five), Ok(Command::Refresh));
+        assert_eq!(parse_command(br#"{"command":"set_interval","value":10}"#, five), Ok(Command::SetInterval(10)));
+        assert_eq!(parse_command(br#"{"command":"set_interval","value":"3"}"#, five), Ok(Command::SetInterval(3)));
+        assert_eq!(parse_command(br#"{"command":"set_interval","value":2.9}"#, five), Ok(Command::SetInterval(2)));
+        assert_eq!(parse_command(br#"{"command":"set_interval"}"#, five), Ok(Command::SetInterval(5)));
+        assert_eq!(parse_command(br#"{"command":"dance"}"#, five), Ok(Command::Unknown));
+        assert!(parse_command(b"1", five).is_ok(), "a bare number is JSON with no command");
+        assert!(parse_command(b"not json", five).is_err());
+    }
+}
