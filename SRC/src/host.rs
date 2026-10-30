@@ -102,6 +102,10 @@ pub fn disk_totals() -> Option<(u64, u64)> {
 }
 
 /// Numeric directories in `/proc` — psutil's `len(pids())`.
+///
+/// The HOST's processes only when the container shares the host's PID
+/// namespace (`pid: host` in Docker/docker-compose.yml); otherwise this is
+/// the container's own handful. LOOSE-desktop-monitor-compose.
 pub fn process_count() -> usize {
     std::fs::read_dir("/proc")
         .map(|rd| {
@@ -126,9 +130,22 @@ pub struct Partition {
 /// "Device-backed" is psutil's `disk_partitions(all=False)`: a type
 /// `/proc/filesystems` does not mark `nodev`. `wanted` narrows that further
 /// and is config; empty keeps every device-backed type.
+///
+/// THE HOST'S MOUNTS, NOT THE CONTAINER'S, when `APK_HOST_ROOT` names where the
+/// host's `/` is bound (`/host` in Docker/docker-compose.yml). The table is then
+/// `/proc/1/mounts` — PID 1 is the host's init because the service runs with
+/// `pid: host` — and each filesystem is sized by `statvfs` through the bind
+/// (`/host/home` for the host's `/home`), while the mountpoint published stays
+/// the host's own path. Without it this is `/proc/self/mounts`, the mount
+/// table of whatever namespace this runs in. LOOSE-desktop-monitor-compose.
 pub fn partitions(wanted: &[String]) -> Vec<Partition> {
     let physical = read("/proc/filesystems").map(|t| procfs::parse_physical_filesystems(&t)).unwrap_or_default();
-    let Some(mounts) = read("/proc/self/mounts").or_else(|| read("/etc/mtab")) else {
+    let root = host_root();
+    let table = match &root {
+        Some(_) => read("/proc/1/mounts"),
+        None => read("/proc/self/mounts").or_else(|| read("/etc/mtab")),
+    };
+    let Some(mounts) = table else {
         return Vec::new();
     };
     procfs::parse_mounts(&mounts)
@@ -136,13 +153,30 @@ pub fn partitions(wanted: &[String]) -> Vec<Partition> {
         .filter(|m| !m.device.is_empty() && m.device != "none" && physical.contains(&m.fstype))
         .filter(|m| wanted.is_empty() || wanted.iter().any(|w| name_matches(w, &m.fstype)))
         .filter_map(|mount| {
-            let (total, used, free) = statvfs(&mount.mountpoint)?;
+            let (total, used, free) = statvfs(&sized_at(root.as_deref(), &mount.mountpoint))?;
             // psutil's percentage is of what an unprivileged user can reach
             // (used + available), not of the raw size — root's reserve is out.
             let percent = procfs::usage_percent(used, used + free);
             Some(Partition { mount, total, used, free, percent })
         })
         .collect()
+}
+
+/// `APK_HOST_ROOT`: where the host's `/` is bound inside this container, if
+/// anywhere. Empty or `/` is no bind at all.
+fn host_root() -> Option<String> {
+    std::env::var("APK_HOST_ROOT")
+        .ok()
+        .map(|r| r.trim().trim_end_matches('/').to_string())
+        .filter(|r| !r.is_empty())
+}
+
+/// The path that sizes a host mountpoint: through the bind when there is one.
+fn sized_at(root: Option<&str>, mountpoint: &str) -> String {
+    match root {
+        Some(root) => format!("{root}{mountpoint}"),
+        None => mountpoint.to_string(),
+    }
 }
 
 /// `(total, used, free-to-a-user)` in bytes, or `None` for a mountpoint that
@@ -364,6 +398,13 @@ pub fn local_clock() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_mountpoint_is_sized_through_the_bind() {
+        assert_eq!(sized_at(Some("/host"), "/"), "/host/");
+        assert_eq!(sized_at(Some("/host"), "/home"), "/host/home");
+        assert_eq!(sized_at(None, "/home"), "/home");
+    }
 
     #[test]
     fn a_trailing_star_is_a_prefix_and_anything_else_is_exact() {

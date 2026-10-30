@@ -4,7 +4,8 @@
 #     COMPOSE_PROFILES=discovery,l2,desktop docker compose -f 'PODS/POD.THICK/DISCOVERY.Engine/Docker/docker-compose.yml' up -d
 # The image, the capability floor, the broker variables and the healthcheck are
 # the base service in DISCOVERY.Engine/Docker/plugin-base.yml; this file says only
-# what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
+# what is THIS plugin's. One bind mount (the host's `/`, read-only), carrying
+# `bind: create_host_path: false` like every bind in the pod.
 
 # ONE PROJECT WITH THE REST (`apk-audio`), so the plugins clump with the node.
 name: apk-audio
@@ -38,11 +39,32 @@ services:
     # HOST NETWORKING IS THE MEASUREMENT (the base's `plugin-host` gives it):
     # the interface addresses and counters, and the hostname it reports, are
     # the host's only in the host's network and UTS namespaces. /proc's CPU,
-    # memory and load are not namespaced and read true either way. Disks are
-    # the exception: /proc/self/mounts is the CONTAINER's mount table, so
-    # storage.partitions lists what is mounted into it, as it always did.
+    # memory and load are not namespaced and read true either way.
     #
-    # No cap_add: reading /proc and /sys needs none.
+    # TWO MORE NAMESPACES ARE THE MEASUREMENT TOO (LOOSE-desktop-monitor-compose).
+    # Both are published as HOST facts, and both read the container without these:
+    #   pid: host  processes.total_count counts /proc's PIDs — the host's, not
+    #              this container's three. It also makes PID 1 the host's init,
+    #              so /proc/1/mounts is the HOST's mount table.
+    #   /host      the host's `/`, read-only, rslave so later mounts (a USB
+    #              disk) appear. APK_HOST_ROOT tells src/host.rs to list
+    #              /proc/1/mounts and size each one by statvfs through /host;
+    #              storage.partitions then names the host's own mountpoints.
+    # Checked 2026-10-30 with this uid/caps/read-only shape: 841 PIDs seen
+    # (host 829), /proc/1/mounts readable, `df /host/` = the host's root.
+    pid: host
+    environment:
+      APK_HOST_ROOT: /host
+    volumes:
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+        bind:
+          propagation: rslave
+          create_host_path: false
+    #
+    # No cap_add: reading /proc and /sys, and statvfs, need none.
 
 volumes:
   # LOGGER STORAGE — owned by DATABASE.volume.Log-STORAGE, which binds it onto

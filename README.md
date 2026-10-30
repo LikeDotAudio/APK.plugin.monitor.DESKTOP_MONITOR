@@ -27,17 +27,19 @@ before exit.
 |---|---|
 | `src/lib.rs` | `Settings::from_ini`, the session, status and control |
 | `src/telemetry.rs` | the sample document, section by section |
-| `src/host.rs` | the reads: `/proc/stat`, `meminfo`, `loadavg`, `net/dev`, `diskstats`, `filesystems`, `self/mounts`, `cpuinfo`, `/sys/class/hwmon`, `/sys/class/thermal`, cpufreq; `statvfs`, `getifaddrs`, `uname` |
+| `src/host.rs` | the reads: `/proc/stat`, `meminfo`, `loadavg`, `net/dev`, `diskstats`, `filesystems`, `1/mounts` (with `APK_HOST_ROOT`) or `self/mounts`, `cpuinfo`, `/sys/class/hwmon`, `/sys/class/thermal`, cpufreq; `statvfs`, `getifaddrs`, `uname` |
 | `src/procfs.rs` | pure parsers for those files, unit-tested |
 | `src/self_test.rs` | the self test |
 
-**What the container can see.** CPU, memory, load, network, disk I/O and
-temperatures are host-wide (the kernel does not namespace them, and
-`network_mode: host` shares the host's interfaces and hostname). Two things are
-the *container's*: `processes.total_count` counts PIDs in the container's own
-PID namespace (the compose file has no `pid: host`), and `storage.partitions`
-sizes the container's mounts (`/proc/self/mounts` — only the volumes mounted
-into it, no host bind mounts).
+**What the container can see.** Everything it publishes is a host fact. CPU,
+memory, load, network, disk I/O and temperatures are host-wide (the kernel does
+not namespace them, and `network_mode: host` shares the host's interfaces and
+hostname). The two that are namespaced are opened to the host by the compose
+file: `pid: host`, so `processes.total_count` counts the host's PIDs, and the
+host's `/` bound read-only at `/host` with `APK_HOST_ROOT=/host`, so
+`storage.partitions` lists the host's mount table (`/proc/1/mounts`, the host's
+init) and sizes each one by `statvfs` through `/host`. Run outside that compose
+file (no `APK_HOST_ROOT`), partitions fall back to `/proc/self/mounts`.
 
 ## Topics
 
@@ -79,7 +81,7 @@ COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTO
 The self test (`src/self_test.rs`, module `desktop_monitor`) checks the
 self-test topics build, `config.ini` names the module, every setting comes from
 `config.ini`, and a `/proc/stat` line still parses. Last checked 2026-10-30:
-`cargo test -p apkaudio-desktop-monitor` — 28 + 1 passed.
+`cargo test -p apkaudio-desktop-monitor` — 29 + 1 passed.
 
 ## Philosophy
 
