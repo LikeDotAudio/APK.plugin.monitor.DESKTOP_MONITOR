@@ -5,11 +5,13 @@ Host telemetry — CPU, RAM, disks, network, temperatures, uptime — one contai
 | | |
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs `apk-desktop-monitor` from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
-| **Container** | `Plugin-DESKTOP_MONITOR`, compose project `apk-audio`, `network_mode: host`, no capabilities, read-only root |
+| **Container** | `Plugin-DESKTOP_MONITOR`, compose project `apk-audio`, `network_mode: host`, `pid: host`, no capabilities, read-only root |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.monitor.DESKTOP_MONITOR.git) — Rust crate `apkaudio-desktop-monitor`, a member of the `DISCOVERY.Engine/SRC` workspace |
 | **Profile** | `desktop` — only a node that declares the desktop role (a workstation with a screen), since PLAN-3410.01 |
-| **Talks to** | the broker (two sessions: the runner's and the probe's own); `/proc` and `/sys` inside the container |
+| **Talks to** | the broker (two sessions: the runner's and the probe's own); `/proc` and `/sys` (host PID namespace), the host's `/` read-only at `/host` |
 | **Module token** | `desktop_monitor` |
+
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles (with the code that keeps each), architecture, delivery.
 
 ## What runs
 
@@ -105,7 +107,11 @@ What this code actually does, and where it does it.
 * **Only where there is a desktop.** The service carries `profiles: [desktop]`,
   so a headless node that does not declare the `desktop` role runs no
   monitor — `Docker/docker-compose.yml` (PLAN-3410.01).
-* **Nothing but what it needs.** No capabilities, no mounts, no Python —
+* **Every published fact is the host's.** `pid: host` and the host's `/` bound
+  read-only at `/host` are there because `processes.total_count` and
+  `storage.partitions` are published as host facts — `Docker/docker-compose.yml`,
+  `partitions` in `src/host.rs` (LOOSE-desktop-monitor-compose).
+* **Nothing more than that.** No capabilities, one read-only bind, no Python —
   `src/bin/apk-desktop-monitor.rs`, `Docker/docker-compose.yml`.
 
 ## History
