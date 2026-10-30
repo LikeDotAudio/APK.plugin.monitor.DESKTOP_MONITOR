@@ -19,6 +19,12 @@ services:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-host
     container_name: Plugin-DESKTOP_MONITOR
+    # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
+    # these with docker inspect, so its purpose and endpoint panes keep no list.
+    labels:
+      audio.apk.purpose: "This machine's own telemetry"
+      audio.apk.purpose.what: "apk-desktop-monitor on apk-plugins:local, host networking, publishing CPU, RAM, disks, network counters, temperatures and uptime."
+      audio.apk.purpose.why: "A workstation reports itself as a machine. Host networking is the measurement: interface counters and hostname are only the host's inside the host's namespace. Without it the node is a name with no vitals."
     # A runner binary in the default plugin image since the Rust port; it was
     # the one script in `apk-plugins-python:local`. The broker comes from the
     # base's MQTT_HOST / MQTT_PORT, not from flags.
