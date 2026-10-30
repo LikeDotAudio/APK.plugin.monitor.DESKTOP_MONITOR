@@ -7,7 +7,7 @@ Host telemetry — CPU, RAM, disks, network, temperatures, uptime — one contai
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs `apk-desktop-monitor` from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
 | **Container** | `Plugin-DESKTOP_MONITOR`, compose project `apk-audio`, `network_mode: host`, no capabilities, read-only root |
 | **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.monitor.DESKTOP_MONITOR.git) — Rust crate `apkaudio-desktop-monitor`, a member of the `DISCOVERY.Engine/SRC` workspace |
-| **Profile** | none — every node |
+| **Profile** | `desktop` — only a node that declares the desktop role (a workstation with a screen), since PLAN-3410.01 |
 | **Talks to** | the broker (two sessions: the runner's and the probe's own); `/proc` and `/sys` inside the container |
 | **Module token** | `desktop_monitor` |
 
@@ -73,7 +73,7 @@ default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
 
 ```sh
 cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor
-docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
+COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
 ```
 
 The self test (`src/self_test.rs`, module `desktop_monitor`) checks the
@@ -100,6 +100,9 @@ What this code actually does, and where it does it.
   `catch_stop_signals`, `src/lib.rs`.
 * **Prove liveness, not just existence.** The loop ticks the runner's watchdog
   inside its sleep — `run_agent`, `src/lib.rs`; `tick_s` in `config.ini`.
+* **Only where there is a desktop.** The service carries `profiles: [desktop]`,
+  so a headless node that does not declare the `desktop` role runs no
+  monitor — `Docker/docker-compose.yml` (PLAN-3410.01).
 * **Nothing but what it needs.** No capabilities, no mounts, no Python —
   `src/bin/apk-desktop-monitor.rs`, `Docker/docker-compose.yml`.
 
