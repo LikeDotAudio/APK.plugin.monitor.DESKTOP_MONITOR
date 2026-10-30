@@ -1,7 +1,7 @@
 # PLUGIN.DESKTOP_MONITOR — host telemetry (CPU, RAM, disks, network, temperatures, uptime), one container.
-#     docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
+#     COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
 # Normally started with the other plugins, by node role (see discovery):
-#     COMPOSE_PROFILES=discovery,l2 docker compose -f 'PODS/POD.THICK/DISCOVERY.Engine/Docker/docker-compose.yml' up -d
+#     COMPOSE_PROFILES=discovery,l2,desktop docker compose -f 'PODS/POD.THICK/DISCOVERY.Engine/Docker/docker-compose.yml' up -d
 # The image, the capability floor, the broker variables and the healthcheck are
 # the base service in DISCOVERY.Engine/Docker/plugin-base.yml; this file says only
 # what is THIS plugin's. No bind mounts, so no `bind:` sub-key to carry.
@@ -19,9 +19,11 @@ services:
     # the one script in `apk-plugins-python:local`. The broker comes from the
     # base's MQTT_HOST / MQTT_PORT, not from flags.
     command: ["apk-desktop-monitor"]
-    # NO PROFILE, ON PURPOSE: every node reports itself as a machine, whatever
-    # role it plays, so this starts with any COMPOSE_PROFILES at all. It was a
-    # roster entry enabled on every node for the same reason.
+    # THE `desktop` ROLE (owner, 2026-10-30, PLAN-3410.01). It had no profile,
+    # and compose starts a profile-less service with every role, so a headless
+    # server node ran a desktop monitor. Now only a node that declares
+    # `desktop` — a workstation with a screen — raises it.
+    profiles: [desktop]
     #
     # HOST NETWORKING IS THE MEASUREMENT (the base's `plugin-host` gives it):
     # the interface addresses and counters, and the hostname it reports, are
