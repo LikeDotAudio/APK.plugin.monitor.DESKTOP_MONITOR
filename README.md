@@ -4,10 +4,40 @@ Host telemetry — CPU, RAM, disks, network, temperatures, uptime — one contai
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs `apk-desktop-monitor` from the shared `apk-plugins:local` image built by `APK:discovery` |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.monitor.DESKTOP_MONITOR.git) — Rust crate `apkaudio-desktop-monitor`, a member of the `discovery/SRC` workspace |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs `apk-desktop-monitor` from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
+| **Container** | `Plugin-DESKTOP_MONITOR`, compose project `apk-audio`, `network_mode: host`, no capabilities, read-only root |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.monitor.DESKTOP_MONITOR.git) — Rust crate `apkaudio-desktop-monitor`, a member of the `DISCOVERY.Engine/SRC` workspace |
 | **Profile** | none — every node |
-| **Talks to** | the broker; the host's `/proc`, `/sys` and network namespace |
+| **Talks to** | the broker (two sessions: the runner's and the probe's own); `/proc` and `/sys` inside the container |
+| **Module token** | `desktop_monitor` |
+
+## What runs
+
+`src/bin/apk-desktop-monitor.rs` is one line:
+`apk_plugin_runner::main!(token = "desktop_monitor", …, run = [run_agent])`.
+`run_agent` (`src/lib.rs`) opens its **own** broker session, because its Will
+(the status document, reason `connection_lost`) says something the runner's
+Will (`incoming/state = unavailable`) cannot: which host stopped reporting, and
+whether it left on purpose. It samples every `interval` seconds and calls the
+runner's `tick()` at least every `tick_s`, so a hung loop is caught by the
+runner's stall watchdog. SIGTERM / SIGINT publish a `graceful_shutdown` status
+before exit.
+
+| File | Owns |
+|---|---|
+| `src/lib.rs` | `Settings::from_ini`, the session, status and control |
+| `src/telemetry.rs` | the sample document, section by section |
+| `src/host.rs` | the reads: `/proc/stat`, `meminfo`, `loadavg`, `net/dev`, `diskstats`, `filesystems`, `self/mounts`, `cpuinfo`, `/sys/class/hwmon`, `/sys/class/thermal`, cpufreq; `statvfs`, `getifaddrs`, `uname` |
+| `src/procfs.rs` | pure parsers for those files, unit-tested |
+| `src/self_test.rs` | the self test |
+
+**What the container can see.** CPU, memory, load, network, disk I/O and
+temperatures are host-wide (the kernel does not namespace them, and
+`network_mode: host` shares the host's interfaces and hostname). Two things are
+the *container's*: `processes.total_count` counts PIDs in the container's own
+PID namespace (the compose file has no `pid: host`), and `storage.partitions`
+sizes the container's mounts (`/proc/self/mounts` — only the volumes mounted
+into it, no host bind mounts).
 
 ## Topics
 
@@ -15,19 +45,67 @@ Host telemetry — CPU, RAM, disks, network, temperatures, uptime — one contai
 |---|---|---|
 | `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/<host>/telemetry` | one sample, every `interval` s | no |
 | `…/<host>/status` | `online` on connect; `offline` + `graceful_shutdown` on SIGTERM/SIGINT; `offline` + `connection_lost` as the Will | yes |
-| `…/<host>/control` | `{"command":"refresh"}` / `"ping"` publish now; `{"command":"set_interval","value":n}` | — |
+| `…/<host>/control` (subscribed) | `{"command":"refresh"}` / `"ping"` (or `"action"`) publish now; `{"command":"set_interval","value":n}`, never below `min_interval` | — |
 
-Plus what every runner plugin has under `APK.audio/System/Protocols/desktop_monitor/…` and `…/desktop_monitor/incoming/{state,telemetry,api}`.
+`<host>` is `/proc/sys/kernel/hostname`; the address is
+`{topic_base}/{probe_path}/{hostname}` from `config.ini`. Plus what every runner
+plugin has under `APK.audio/System/Protocols/desktop_monitor/…` — `config`,
+`status`, `host`, `incoming/{state,telemetry,api}`, `outgoing/selftest`.
 
 The telemetry document keeps the Python probe's keys (`cpu.load_avg.15m`, `memory.percent`, `storage.partitions`, …) because the multiviewer and the NMOS bridge key into them. `os.python_version` is gone — there is no Python.
 
 ## Config
 
-Everything is in `SRC/config.ini` under `[desktop_monitor]` — interval, topic base and path, which sections to publish (`metrics`), which filesystem types to size (`filesystems`), which interfaces to leave out (`exclude_interfaces`). The code has no defaults: a missing key stops the agent with the key named. `APK_PLUGIN_CONFIG=<file>` lays a file over it.
+Everything is in `SRC/config.ini` under `[desktop_monitor]` — `name`,
+`interval`, `min_interval`, `topic_base`, `probe_path`, `client_id_prefix`,
+`keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, which sections to publish
+(`metrics`: `os, cpu, memory, swap, storage, network, processes`), which
+filesystem types to size (`filesystems`), which interfaces to leave out
+(`exclude_interfaces`, exact names or `prefix*`). The code has no defaults: a
+missing key stops the agent with the key named. The file is compiled in;
+`APK_PLUGIN_CONFIG=<file>` lays a file over it, key by key.
+
+Environment (from `plugin-base.yml`): `MQTT_HOST` (`APK_BAREMETAL_MQTT_HOST`,
+default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
+`APK_MQTT_PASSWORD`; `APK_PLUGIN_STALL_SECS` (runner, default 120) bounds `tick_s`.
+
+## Build, run, test
+
+```sh
+cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor
+docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d --build
+```
+
+The self test (`src/self_test.rs`, module `desktop_monitor`) checks the
+self-test topics build, `config.ini` names the module, every setting comes from
+`config.ini`, and a `/proc/stat` line still parses. Last checked 2026-10-30:
+`cargo test -p apkaudio-desktop-monitor` — 28 + 1 passed.
+
+## Philosophy
+
+What this code actually does, and where it does it.
+
+* **Configuration is a file, not a fallback.** Every key is read from
+  `config.ini` and a missing one stops the agent with its name — no copy in
+  code — `Settings::from_ini`, `src/lib.rs` (test `a_missing_key_is_named_not_defaulted`).
+* **A section left out is absent, never empty.** `metrics` removes whole
+  sections from the document — `src/telemetry.rs`.
+* **The arithmetic is testable.** Every gauge is parsed by a pure function over
+  file text, so `cargo test` checks it without a host — `src/procfs.rs`.
+* **Keep the wire the readers already speak.** Topic address, control
+  vocabulary and document keys are the Python probe's — `src/lib.rs`,
+  `src/telemetry.rs` (test `a_sample_has_every_key_the_python_published`).
+* **Say how you left.** A second session carries this probe's own Will, and a
+  caught SIGTERM stamps a truthful `graceful_shutdown` — `run_agent`,
+  `catch_stop_signals`, `src/lib.rs`.
+* **Prove liveness, not just existence.** The loop ticks the runner's watchdog
+  inside its sleep — `run_agent`, `src/lib.rs`; `tick_s` in `config.ini`.
+* **Nothing but what it needs.** No capabilities, no mounts, no Python —
+  `src/bin/apk-desktop-monitor.rs`, `Docker/docker-compose.yml`.
 
 ## History
 
-Was the `desktop-monitor` roster entry in `APK:BareMetal/SRC/agents.json`, and a second writer beside the orchestrator's `sys_monitor.rs` on the same topics; that module is deleted. Moved into its own container by PLAN-3316.01 (steps 7 and 8) as `linux_desktop_monitor.py` on `apk-plugins-python:local`; ported to Rust on the runner, reading `/proc` and `/sys` directly in place of psutil.
+Was the `desktop-monitor` roster entry in the old BareMetal `agents.json`, and a second writer beside the orchestrator's `sys_monitor.rs` on the same topics; that module is deleted. Moved into its own container by PLAN-3316.01 (steps 7 and 8) as `linux_desktop_monitor.py` on `apk-plugins-python:local`; ported to Rust on the runner, reading `/proc` and `/sys` directly in place of psutil.
 
 ---
 
