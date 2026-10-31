@@ -12,9 +12,9 @@
 //! # Topics
 //!
 //! ```text
-//! APK.audio/System/BareMetal/{probe_path}/{hostname}/telemetry  ← one sample, every `interval` s (not retained)
-//! APK.audio/System/BareMetal/{probe_path}/{hostname}/status     ← online / offline document (retained, and the Will)
-//! APK.audio/System/BareMetal/{probe_path}/{hostname}/control    → {"command": "refresh" | "ping" | "set_interval", "value": n}
+//! APK.audio/System/BareMetal/MonitorProbes/{probe_kind}/{hostname}/telemetry  ← one sample, every `interval` s (not retained)
+//! APK.audio/System/BareMetal/MonitorProbes/{probe_kind}/{hostname}/status     ← online / offline document (retained, and the Will)
+//! APK.audio/System/BareMetal/MonitorProbes/{probe_kind}/{hostname}/control    → {"command": "refresh" | "ping" | "set_interval", "value": n}
 //! ```
 //!
 //! With the shipped config that is `APK.audio/System/BareMetal/MonitorProbes/
@@ -22,8 +22,9 @@
 //! multiviewer, the NMOS bridge and the topic grammar all name it.
 //!
 //! BUILT BY THE CONTRACT, never by `format!` (RP-07, LOOSE-sdk-plugin-desktop-monitor).
-//! `probe_path`'s first segment is the BareMetal target (`MonitorProbes`, one
-//! of `topics::BAREMETAL_TARGETS`) and the rest is the path to the host:
+//! The BareMetal target is [`TARGET`] (`MonitorProbes`, one of
+//! `topics::BAREMETAL_TARGETS`, held there by a test), `probe_kind` the one
+//! configured segment, then the host:
 //! `topics::baremetal_stream` mints `telemetry` / `control` and
 //! `topics::baremetal` the retained `status`, so the target, every segment
 //! and the stream leaves are validated by the grammar that declares them.
@@ -47,12 +48,15 @@
 //! stopped container says it was stopped.
 
 pub mod host;
+pub mod identity;
 pub mod procfs;
 pub mod self_test;
 pub mod telemetry;
 
 use apkaudio_contracts::topics::{self, TopicError};
-use rumqttc::{Client, Event, LastWill, MqttOptions, Outgoing, Packet, QoS};
+use apk_plugin_runner::session::Session;
+use identity::Identity;
+use rumqttc::{Client, Event, LastWill, Outgoing, Packet, QoS};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc;
@@ -62,6 +66,14 @@ use std::time::{Duration, Instant};
 /// trees. `APK_PLUGIN_CONFIG` overlays a file on it, as the runner does for
 /// the copy it publishes, so the two never disagree.
 pub const CONFIG_INI: &str = include_str!("../config.ini");
+
+/// The BareMetal target every monitor probe hangs under — a wire constant of
+/// the contract (`topics::BAREMETAL_TARGETS`), not a tunable.
+pub const TARGET: &str = "MonitorProbes";
+
+/// The version of the telemetry and status documents (`v` in both). The
+/// shape it names is `SRC/vectors/probe_documents.json`.
+pub const DOCUMENT_VERSION: u32 = 1;
 
 /// Every `[desktop_monitor]` key this agent reads, read HERE and nowhere else.
 ///
@@ -79,11 +91,8 @@ pub struct Settings {
     pub interval: Duration,
     /// The shortest interval `set_interval` may ask for.
     pub min_interval: Duration,
-    /// The segments between `APK.audio/System/BareMetal` and the host name:
-    /// the BareMetal target first (`MonitorProbes`), then the probe's own path.
-    pub probe_path: String,
-    /// Prefixed to the host name to make this session's MQTT client id.
-    pub client_id_prefix: String,
+    /// The one segment between `…/BareMetal/MonitorProbes` and the host name.
+    pub probe_kind: String,
     pub keep_alive: Duration,
     pub qos: QoS,
     /// Longest wait between two `tick()`s — must stay inside the runner's
@@ -112,7 +121,7 @@ impl Settings {
             }
         };
         let raw = [
-            "name", "interval", "min_interval", "probe_path", "client_id_prefix", "keep_alive", "qos",
+            "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
             "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces",
         ]
         .map(|k| (k, get(k)));
@@ -140,15 +149,14 @@ impl Settings {
         // The probe address is validated HERE, by the contract, with a stand-in
         // host: a probe_path the grammar refuses is a config error named at
         // load, not a malformed topic found by a subscriber.
-        let probe_path = v("probe_path").trim_matches('/').to_string();
-        ProbeTopics::build(&probe_path, "host")
-            .map_err(|e| format!("probe_path = {probe_path:?} is not a BareMetal address: {e}"))?;
+        let probe_kind = v("probe_kind").trim().to_string();
+        ProbeTopics::build(&probe_kind, "host")
+            .map_err(|e| format!("probe_kind = {probe_kind:?} is not a BareMetal address: {e}"))?;
         Ok(Settings {
             name: v("name").to_string(),
             interval: secs("interval")?,
             min_interval: secs("min_interval")?,
-            probe_path,
-            client_id_prefix: v("client_id_prefix").to_string(),
+            probe_kind,
             keep_alive: secs("keep_alive")?,
             qos,
             tick: secs("tick_s")?,
@@ -170,12 +178,12 @@ impl Settings {
 
     /// This host's three topics, built by the contract.
     pub fn probe_topics(&self, hostname: &str) -> Result<ProbeTopics, TopicError> {
-        ProbeTopics::build(&self.probe_path, hostname)
+        ProbeTopics::build(&self.probe_kind, hostname)
     }
 }
 
 /// The three addresses this probe owns, under
-/// `APK.audio/System/BareMetal/{probe_path}/{hostname}`.
+/// `APK.audio/System/BareMetal/MonitorProbes/{probe_kind}/{hostname}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbeTopics {
     /// One sample, every `interval` — a stream leaf, not retained.
@@ -187,14 +195,12 @@ pub struct ProbeTopics {
 }
 
 impl ProbeTopics {
-    /// `probe_path` = `{target}/{segment}/…`; the contract validates the target
-    /// against `BAREMETAL_TARGETS`, every segment and the host as addresses,
-    /// and the leaves against `BAREMETAL_STREAM_LEAVES`.
-    pub fn build(probe_path: &str, hostname: &str) -> Result<Self, TopicError> {
-        let mut segments = probe_path.split('/');
-        let target = segments.next().unwrap_or_default();
-        let mut path: Vec<&str> = segments.collect();
-        path.push(hostname);
+    /// Under [`TARGET`]: `{probe_kind}/{hostname}`. The contract validates the
+    /// kind and the host as address segments and the leaves against
+    /// `BAREMETAL_STREAM_LEAVES`.
+    pub fn build(probe_kind: &str, hostname: &str) -> Result<Self, TopicError> {
+        let target = TARGET;
+        let path: Vec<&str> = vec![probe_kind, hostname];
         let status_path: Vec<&str> = path.iter().copied().chain(["status"]).collect();
         Ok(ProbeTopics {
             telemetry: topics::baremetal_stream(target, &path, "telemetry")?,
@@ -217,17 +223,23 @@ fn list(raw: &str) -> Vec<String> {
 /// `at` at all — omitted, not null, because a present-but-empty key reads as
 /// one that failed (PLAN-852.01, PLAN-1012.01). `connected_at` is stamped once
 /// before CONNECT and never restamped, so it is truthful on all three.
+///
+/// `v` is [`DOCUMENT_VERSION`]; `machine_id` and `mac` are the host's identity
+/// (house rule: serial/MAC, never a name) — see [`identity`].
 pub fn status_payload(
     status: &str,
-    hostname: &str,
+    who: &Identity,
     probe: &str,
     connected_at: &str,
     at: Option<&str>,
     reason: Option<&str>,
 ) -> Value {
     let mut doc = json!({
+        "v": DOCUMENT_VERSION,
         "status": status,
-        "hostname": hostname,
+        "hostname": who.hostname,
+        "machine_id": who.machine_id,
+        "mac": who.mac,
         "probe": probe,
         "connected_at": connected_at,
     });
@@ -333,6 +345,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         }
     };
     let hostname = host::hostname();
+    let who = Identity::of_this_host(hostname.clone());
     let ProbeTopics { telemetry: telemetry_topic, status: status_topic, control: control_topic } =
         match settings.probe_topics(&hostname) {
             Ok(t) => t,
@@ -348,14 +361,14 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     // is composed first; a Will is read only at CONNECT, so it cannot be
     // re-armed on a live session.
     let connected_at = host::local_iso_now();
-    let will = status_payload("offline", &hostname, &settings.name, &connected_at, None, Some("connection_lost"));
+    let will = status_payload("offline", &who, &settings.name, &connected_at, None, Some("connection_lost"));
 
-    let mut options =
-        MqttOptions::new(format!("{}{hostname}", settings.client_id_prefix), mqtt_host, mqtt_port);
-    options.set_keep_alive(settings.keep_alive);
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        options.set_credentials(username, password);
-    }
+    // The runner's one constructor (unique id, credentials); this probe adds
+    // only what is its own: the keep-alive and the Will at its configured QoS.
+    let mut options = Session::new(self_test::MODULE, "probe")
+        .to(mqtt_host, mqtt_port)
+        .keep_alive(settings.keep_alive)
+        .options();
     options.set_last_will(LastWill::new(&status_topic, will.to_string(), settings.qos, true));
     let (client, mut connection) = Client::new(options, 64);
     println!("🚀 [desktop_monitor] {} on {hostname} → {mqtt_host}:{mqtt_port}", settings.name);
@@ -391,7 +404,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         });
     }
 
-    let mut sampler = telemetry::Sampler::new(hostname.clone(), settings.filters.clone());
+    let mut sampler = telemetry::Sampler::new(who.clone(), settings.filters.clone());
     let mut interval = settings.interval;
     let mut next_due = Instant::now();
     let publish = |sampler: &mut telemetry::Sampler| {
@@ -424,7 +437,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
             Ok(Wake::Connected) => {
                 let online = status_payload(
                     "online",
-                    &hostname,
+                    &who,
                     &settings.name,
                     &connected_at,
                     Some(&host::local_iso_now()),
@@ -446,7 +459,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 }
                 Err(why) => eprintln!("⚠️  [desktop_monitor] control payload not understood: {why}"),
             },
-            Ok(Wake::Shutdown) => shut_down(&client, &wake, &settings, &status_topic, &hostname, &connected_at),
+            Ok(Wake::Shutdown) => shut_down(&client, &wake, &settings, &status_topic, &who, &connected_at),
             Ok(Wake::Flushed) | Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
@@ -460,13 +473,13 @@ fn shut_down(
     wake: &mpsc::Receiver<Wake>,
     settings: &Settings,
     status_topic: &str,
-    hostname: &str,
+    who: &Identity,
     connected_at: &str,
 ) -> ! {
     println!("🛑 [desktop_monitor] stopping");
     let goodbye = status_payload(
         "offline",
-        hostname,
+        who,
         &settings.name,
         connected_at,
         Some(&host::local_iso_now()),
@@ -513,23 +526,27 @@ mod tests {
     #[test]
     fn a_missing_key_is_named_not_defaulted() {
         let err = Settings::from_ini("[desktop_monitor]\ninterval = 5\n").unwrap_err();
-        assert!(err.contains("probe_path"), "{err}");
+        assert!(err.contains("probe_kind"), "{err}");
     }
 
     #[test]
     fn an_overlay_key_wins_and_the_rest_survive() {
         let s = Settings::from_ini(&format!("{CONFIG_INI}\n[desktop_monitor]\ninterval = 12\n")).unwrap();
         assert_eq!(s.interval, Duration::from_secs(12));
-        assert_eq!(s.probe_path, "MonitorProbes/LinuxDesktop");
+        assert_eq!(s.probe_kind, "LinuxDesktop");
     }
 
     #[test]
-    fn a_probe_path_the_grammar_refuses_is_a_config_error() {
-        // Not a declared BareMetal target.
-        let text = CONFIG_INI.replace("probe_path = MonitorProbes/LinuxDesktop", "probe_path = Probes/LinuxDesktop");
-        assert!(Settings::from_ini(&text).unwrap_err().contains("probe_path"));
-        // A segment with a space in it.
-        let text = CONFIG_INI.replace("probe_path = MonitorProbes/LinuxDesktop", "probe_path = MonitorProbes/Linux Desktop");
+    fn the_target_is_the_contract_s() {
+        assert!(topics::BAREMETAL_TARGETS.contains(&TARGET));
+    }
+
+    #[test]
+    fn a_probe_kind_the_grammar_refuses_is_a_config_error() {
+        // A kind that is two segments, or carries a space.
+        let text = CONFIG_INI.replace("probe_kind = LinuxDesktop", "probe_kind = Linux/Desktop");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("probe_kind"));
+        let text = CONFIG_INI.replace("probe_kind = LinuxDesktop", "probe_kind = Linux Desktop");
         assert!(Settings::from_ini(&text).is_err());
         // An empty host has no address.
         let s = Settings::from_ini(CONFIG_INI).unwrap();
@@ -542,13 +559,36 @@ mod tests {
         assert!(Settings::from_ini(&text).unwrap_err().contains("gpu"));
     }
 
+    /// The status document's fixed shape, from the same vector file as the
+    /// telemetry's: required keys always, the optional pair only as declared.
+    #[test]
+    fn the_status_document_is_the_declared_shape() {
+        use crate::telemetry::tests::{keys, strings, VECTORS};
+        let declared: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        let who = Identity { hostname: "h".into(), machine_id: Some("0".repeat(31) + "1"), mac: Some("aa:bb:cc:dd:ee:ff".into()) };
+        let online = status_payload("online", &who, "p", "T0", Some("T1"), None);
+        let mut want = strings(&declared["status"]["required"]);
+        want.push("at".into());
+        want.sort();
+        assert_eq!(keys(&online), want);
+        let will = status_payload("offline", &who, "p", "T0", None, Some("connection_lost"));
+        let mut want = strings(&declared["status"]["required"]);
+        want.push("reason".into());
+        want.sort();
+        assert_eq!(keys(&will), want);
+        assert_eq!(strings(&declared["status"]["optional"]), ["at", "reason"]);
+        assert_eq!(online["v"], json!(DOCUMENT_VERSION));
+        assert_eq!(online["mac"], "aa:bb:cc:dd:ee:ff");
+    }
+
     #[test]
     fn the_will_carries_no_at_and_the_goodbye_does() {
-        let will = status_payload("offline", "h", "Linux Desktop Monitor", "T0", None, Some("connection_lost"));
+        let h = Identity::named("h");
+        let will = status_payload("offline", &h, "Linux Desktop Monitor", "T0", None, Some("connection_lost"));
         assert!(will.get("at").is_none());
         assert_eq!(will["reason"], "connection_lost");
         assert_eq!(will["probe"], "Linux Desktop Monitor");
-        let online = status_payload("online", "h", "p", "T0", Some("T1"), None);
+        let online = status_payload("online", &h, "p", "T0", Some("T1"), None);
         assert_eq!(online["at"], "T1");
         assert!(online.get("reason").is_none());
         assert_eq!(online["connected_at"], "T0");

@@ -1,0 +1,28 @@
+{
+  "_note": "PLUGIN.DESKTOP_MONITOR document shapes, version 1 (`v` in both documents). Topics: APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/{hostname}/telemetry (stream, not retained) and …/status (retained, and the Will). telemetry.top/sections/nested are the EXACT key sets with every metric enabled (config.ini `metrics` may leave a section out; it is then absent, not empty). cpu.frequency is {} on a host without cpufreq, else current_mhz/min_mhz/max_mhz. machine_id and mac may be null. Held by src/telemetry.rs and src/lib.rs tests; the multiviewer and the NMOS bridge may test against this file.",
+  "version": 1,
+  "telemetry": {
+    "top": ["v", "timestamp", "hostname", "machine_id", "mac", "os", "cpu", "memory", "swap", "storage", "network", "processes"],
+    "sections": {
+      "os": ["system", "release", "architecture", "uptime_sec"],
+      "cpu": ["overall_percent", "cores_percent", "core_count", "physical_cores", "load_avg", "frequency", "temperatures"],
+      "memory": ["total_mb", "available_mb", "used_mb", "percent"],
+      "swap": ["total_mb", "used_mb", "percent"],
+      "storage": ["partitions", "io_rate"],
+      "network": ["interfaces", "io_rate"],
+      "processes": ["total_count"]
+    },
+    "nested": {
+      "/cpu/load_avg": ["1m", "5m", "15m"],
+      "/storage/io_rate": ["read_bytes_sec", "write_bytes_sec"],
+      "/network/io_rate": ["rx_bytes_sec", "tx_bytes_sec"]
+    },
+    "partition": ["device", "mountpoint", "fstype", "total_gb", "used_gb", "free_gb", "percent"]
+  },
+  "status": {
+    "required": ["v", "status", "hostname", "machine_id", "mac", "probe", "connected_at"],
+    "optional": ["at", "reason"],
+    "status_values": ["online", "offline"],
+    "reasons": ["connection_lost", "graceful_shutdown"]
+  }
+}

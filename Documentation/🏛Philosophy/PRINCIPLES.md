@@ -24,3 +24,14 @@ The rules this probe keeps, each pointed at the code that keeps it. Ecosystem ru
 - **The probe sees as far as its namespaces.** Outside the shipped compose file (no `pid: host`, no `APK_HOST_ROOT`), `processes.total_count` and `storage.partitions` describe the container while still being published as the host's.
 - **A partition the bind cannot reach is skipped silently.** A host mount that `statvfs` refuses through `/host` (permissions, a stale NFS handle) drops out of `storage.partitions` with no note.
 - **Two broker sessions per process** (the runner's and the probe's) is a deliberate cost of the Will, not an accident — but it is two client ids per host.
+
+## Kept by design (audit 2026-10-30)
+
+* **The topic is keyed by hostname, the identity is in the document.** The multiviewer and the NMOS
+  bridge address `MonitorProbes/LinuxDesktop/<hostname>/…` (the Python probe's address). Every
+  document now carries `machine_id` and the default-route `mac` (house rule: identity = serial/MAC),
+  so a reader tells two hosts apart by those; moving the topic key is a consumer change too and is
+  not made unilaterally here.
+* **Its own broker session.** Its Will (the status document, `connection_lost`) is not the runner's;
+  the session is opened with the runner's `Session` (id, credentials), the Will at the configured QoS.
+* **Compose `extends` plugin-base.yml; the image builds the engine `[patch]`.** The house pattern.

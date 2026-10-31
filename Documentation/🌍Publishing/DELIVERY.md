@@ -29,6 +29,19 @@ COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTO
 
 ## Not automated
 
-- The monorepo CI builds and tests nothing here (`.github/workflows/ci.yml` only deploys the website).
+- The monorepo CI builds and tests nothing here; this repository's CI runs the SDK's `plugin-ci.yml@sdk-v0.5`.
 - No registry: the image is built on each bench.
 - That the telemetry matches the host (`df`, `ps`) is checked by hand.
+
+## Delivered from the 2026-10-30 audit
+
+Part of the plugin image (`apk-plugins:local`) as `Plugin-DESKTOP_MONITOR`; live after the next `up-stack.sh` of the plugins (needs owner).
+
+- **Fixed-document test + declared shape** — `SRC/vectors/probe_documents.json` (version 1) declares the exact key sets of `telemetry` (top level, each section, nested rates) and `status` (required + optional); `the_telemetry_document_is_the_declared_shape` (live sample of this host) and `the_status_document_is_the_declared_shape` hold them. Mirroring it into root `contracts/` as a schema is a handoff to the contracts owner.
+- **Identity** — `src/identity.rs`: `machine_id` (`/host/etc/machine-id`, else `/etc/machine-id`) and the default-route interface's `mac` in both documents (tested parsers). The client id is the runner's `Session` id, no longer `prefix + hostname` (`client_id_prefix` removed from config.ini). Kept by design: the topic key stays the hostname for its consumers (PRINCIPLES.md).
+- **Probe root from the contract** — `TARGET = "MonitorProbes"` (test: in `topics::BAREMETAL_TARGETS`); config.ini keeps only `probe_kind = LinuxDesktop`.
+- **`v` in both documents** — `DOCUMENT_VERSION` = 1 in telemetry and status (Will and goodbye included).
+- **CI pinned** — `plugin-ci.yml@sdk-v0.5`. Standalone needs the next SDK tag for `Session` (needs owner).
+- **Shared volumes included** — compose includes `plugin-volumes.yml`; `docker compose config` byte-identical.
+
+Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor` — 35 + 1 passed, no warnings.

@@ -52,7 +52,7 @@ impl Filters {
 
 /// The counters a rate or a percentage is measured against.
 pub struct Sampler {
-    hostname: String,
+    who: crate::identity::Identity,
     filters: Filters,
     last_time: Instant,
     last_stat: procfs::Stat,
@@ -63,9 +63,9 @@ pub struct Sampler {
 impl Sampler {
     /// Primed now, so the first sample is a rate over the time since start —
     /// psutil did the same by remembering the counters at import.
-    pub fn new(hostname: String, filters: Filters) -> Self {
+    pub fn new(who: crate::identity::Identity, filters: Filters) -> Self {
         Sampler {
-            hostname,
+            who,
             last_time: Instant::now(),
             last_stat: host::stat(),
             last_net: host::net_totals(&filters.exclude_interfaces),
@@ -85,8 +85,12 @@ impl Sampler {
         let disk = host::disk_totals();
 
         let mut doc = Map::new();
+        doc.insert("v".into(), json!(crate::DOCUMENT_VERSION));
         doc.insert("timestamp".into(), json!(host::local_iso_now()));
-        doc.insert("hostname".into(), json!(self.hostname));
+        doc.insert("hostname".into(), json!(self.who.hostname));
+        // IDENTITY, not address (house rule): see `identity`.
+        doc.insert("machine_id".into(), json!(self.who.machine_id));
+        doc.insert("mac".into(), json!(self.who.mac));
 
         if self.filters.wants("os") {
             let (system, release, machine) = host::uname();
@@ -218,7 +222,7 @@ fn unix_now_f64() -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn all() -> Filters {
@@ -229,7 +233,7 @@ mod tests {
     /// `cpu.load_avg.15m` above all.
     #[test]
     fn a_sample_has_every_key_the_python_published() {
-        let doc = Sampler::new("bench".into(), all()).sample();
+        let doc = Sampler::new(crate::identity::Identity::named("bench"), all()).sample();
         for path in [
             "/timestamp", "/hostname", "/os/system", "/os/release", "/os/architecture", "/os/uptime_sec",
             "/cpu/overall_percent", "/cpu/cores_percent", "/cpu/core_count", "/cpu/physical_cores",
@@ -245,10 +249,43 @@ mod tests {
         assert_eq!(doc["hostname"], "bench");
     }
 
+    /// THE FIXED DOCUMENT (audit 2026-10-30): the exact key set of every
+    /// section, read from `vectors/probe_documents.json` — the file the
+    /// multiviewer and the NMOS bridge can test against. A renamed or added
+    /// key fails here, not in a consumer.
+    #[test]
+    fn the_telemetry_document_is_the_declared_shape() {
+        let declared: Value = serde_json::from_str(VECTORS).unwrap();
+        assert_eq!(declared["version"], json!(crate::DOCUMENT_VERSION));
+        let doc = Sampler::new(crate::identity::Identity::named("bench"), all()).sample();
+        assert_eq!(keys(&doc), strings(&declared["telemetry"]["top"]));
+        for (section, want) in declared["telemetry"]["sections"].as_object().unwrap() {
+            assert_eq!(keys(&doc[section]), strings(want), "section {section}");
+        }
+        for (path, want) in declared["telemetry"]["nested"].as_object().unwrap() {
+            assert_eq!(keys(doc.pointer(path).unwrap()), strings(want), "{path}");
+        }
+        assert_eq!(doc["v"], json!(1));
+    }
+
+    pub(crate) const VECTORS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/vectors/probe_documents.json"));
+
+    pub(crate) fn keys(v: &Value) -> Vec<String> {
+        let mut k: Vec<String> = v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+        k.sort();
+        k
+    }
+
+    pub(crate) fn strings(v: &Value) -> Vec<String> {
+        let mut k: Vec<String> = v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+        k.sort();
+        k
+    }
+
     #[test]
     fn a_section_left_out_of_metrics_is_absent_not_empty() {
         let filters = Filters { metrics: vec!["memory".into()], ..Filters::default() };
-        let doc = Sampler::new("bench".into(), filters).sample();
+        let doc = Sampler::new(crate::identity::Identity::named("bench"), filters).sample();
         assert!(doc.get("memory").is_some());
         assert!(doc.get("cpu").is_none());
         assert!(doc.get("timestamp").is_some(), "identity is not a metric");

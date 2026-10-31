@@ -52,19 +52,22 @@ file (no `APK_HOST_ROOT`), partitions fall back to `/proc/self/mounts`.
 | `…/<host>/control` (subscribed) | `{"command":"refresh"}` / `"ping"` (or `"action"`) publish now; `{"command":"set_interval","value":n}`, never below `min_interval` | — |
 
 `<host>` is `/proc/sys/kernel/hostname`; the address is
-`APK.audio/System/BareMetal/{probe_path}/{hostname}`, built by
+`APK.audio/System/BareMetal/MonitorProbes/{probe_kind}/{hostname}`, built by
 `apkaudio_contracts::topics::baremetal_stream` (`telemetry`, `control`) and
-`topics::baremetal` (`status`) — `probe_path`'s first segment is the BareMetal
-target (`MonitorProbes`), validated by the contract when the config loads. Plus what every runner
+`topics::baremetal` (`status`) — the target `MonitorProbes` is the contract's
+(`TARGET`), only `probe_kind` (`LinuxDesktop`) is config, validated when it loads.
+The hostname is the ADDRESS; the IDENTITY is in both documents: `machine_id`
+(`/etc/machine-id`, through `/host`) and `mac` (the default-route interface) —
+`src/identity.rs`. Plus what every runner
 plugin has under `APK.audio/System/Protocols/desktop_monitor/…` — `config`,
 `status`, `host`, `incoming/{state,telemetry,api}`, `outgoing/selftest`.
 
-The telemetry document keeps the Python probe's keys (`cpu.load_avg.15m`, `memory.percent`, `storage.partitions`, …) because the multiviewer and the NMOS bridge key into them. `os.python_version` is gone — there is no Python.
+The telemetry document keeps the Python probe's keys (`cpu.load_avg.15m`, `memory.percent`, `storage.partitions`, …) because the multiviewer and the NMOS bridge key into them, plus `v` (document version, 1), `machine_id` and `mac`. The exact key set of both documents is `SRC/vectors/probe_documents.json`, held by tests — consumers can test against the same file. `os.python_version` is gone — there is no Python.
 
 ## Config
 
 Everything is in `SRC/config.ini` under `[desktop_monitor]` — `name`,
-`interval`, `min_interval`, `probe_path`, `client_id_prefix`,
+`interval`, `min_interval`, `probe_kind`,
 `keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, which sections to publish
 (`metrics`: `os, cpu, memory, swap, storage, network, processes`), which
 filesystem types to size (`filesystems`), which interfaces to leave out
@@ -86,7 +89,7 @@ COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTO
 The self test (`src/self_test.rs`, module `desktop_monitor`) checks the
 self-test topics build, `config.ini` names the module, every setting comes from
 `config.ini`, and a `/proc/stat` line still parses. Last checked 2026-10-30:
-`cargo test -p apkaudio-desktop-monitor` — 29 + 1 passed.
+`cargo test -p apkaudio-desktop-monitor` — 35 + 1 passed.
 
 ## Philosophy
 

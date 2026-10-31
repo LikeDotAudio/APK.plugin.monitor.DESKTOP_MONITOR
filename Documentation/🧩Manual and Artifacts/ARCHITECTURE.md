@@ -18,7 +18,9 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 | File | Role |
 |---|---|
-| `src/lib.rs` | `Settings::from_ini` / `load`, `probe_topic`, `status_payload`, `parse_command`, signal pipe, `run_agent`. |
+| `src/lib.rs` | `Settings::from_ini` / `load`, `TARGET`, `ProbeTopics`, `status_payload` (`v`, identity), `parse_command`, signal pipe, `run_agent` (session from the runner's `Session`, Will at the configured QoS). |
+| `src/identity.rs` | `Identity`: hostname (the address) + `machine_id` + default-route `mac` (the identity). |
+| `vectors/probe_documents.json` | The fixed key sets of the telemetry and status documents, version 1. |
 | `src/telemetry.rs` | `Sampler::sample`: the document section by section (`os`, `cpu`, `memory`, `swap`, `storage`, `network`, `processes`), rates from successive counter reads, `metrics` filter. |
 | `src/host.rs` | Every read: `/proc` files, `/sys` hwmon/thermal/cpufreq, `statvfs`, `getifaddrs`, `uname`, `localtime_r`; host mounts through `APK_HOST_ROOT`. |
 | `src/procfs.rs` | Pure parsers and psutil's arithmetic over those files. |
@@ -35,4 +37,4 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 ## Tests
 
-`cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor` — checked 2026-10-30: 29 passed (+1).
+`cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor` — checked 2026-10-30: 35 passed (+1), incl. `the_telemetry_document_is_the_declared_shape` and `the_status_document_is_the_declared_shape`.
