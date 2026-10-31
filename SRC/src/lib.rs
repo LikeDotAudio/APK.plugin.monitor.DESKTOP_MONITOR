@@ -49,6 +49,7 @@
 
 pub mod host;
 pub mod identity;
+pub mod pi;
 pub mod procfs;
 pub mod self_test;
 pub mod telemetry;
@@ -101,6 +102,8 @@ pub struct Settings {
     /// How long a shutdown waits for the goodbye to reach the broker.
     pub shutdown_grace: Duration,
     pub filters: telemetry::Filters,
+    /// How often the PI/{host} tables are restated; `None` = off (`pi_interval_s = 0`).
+    pub pi_interval: Option<Duration>,
 }
 
 impl Settings {
@@ -122,7 +125,7 @@ impl Settings {
         };
         let raw = [
             "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
-            "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces",
+            "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
         ]
         .map(|k| (k, get(k)));
         if !missing.is_empty() {
@@ -161,6 +164,10 @@ impl Settings {
             qos,
             tick: secs("tick_s")?,
             shutdown_grace: secs("shutdown_grace_s")?,
+            pi_interval: match v("pi_interval_s").trim() {
+                "0" => None,
+                _ => Some(secs("pi_interval_s")?),
+            },
             filters: telemetry::Filters {
                 metrics,
                 filesystems: list(v("filesystems")),
@@ -420,9 +427,37 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     };
     println!("🔄 [desktop_monitor] reporting every {}s", interval.as_secs_f64());
 
+    // THE PI/{host} TREE (src/pi.rs): only the topics the vendored DATA.PI
+    // manifests declare AND name this plugin for; the rest are said, once.
+    let (pi_served, pi_refused) = match settings.pi_interval {
+        Some(_) => pi::served(&hostname),
+        None => (vec![], vec![]),
+    };
+    for why in &pi_refused {
+        eprintln!("⚠️  [desktop_monitor] PI tree: not published — {why}");
+    }
+    let mut pi_sampler = pi::PiSampler::new(
+        who.clone(),
+        &settings.name,
+        settings.filters.exclude_interfaces.clone(),
+        settings.filters.filesystems.clone(),
+    );
+    let mut next_pi = Instant::now();
+    let publish_pi = |pi_sampler: &mut pi::PiSampler| {
+        for (topic, payload) in pi_sampler.documents(&pi_served) {
+            let _ = client.try_publish(&topic, settings.qos, true, payload);
+        }
+    };
+
     loop {
         apk_plugin_runner::tick();
         let now = Instant::now();
+        if let Some(every) = settings.pi_interval.filter(|_| !pi_served.is_empty()) {
+            if now >= next_pi {
+                publish_pi(&mut pi_sampler);
+                next_pi = now + every;
+            }
+        }
         if now >= next_due {
             publish(&mut sampler);
             // From when it was due, not from now, so a slow sample does not
@@ -432,7 +467,10 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 next_due = now + interval;
             }
         }
-        let wait = next_due.saturating_duration_since(Instant::now()).min(settings.tick);
+        let mut wait = next_due.saturating_duration_since(Instant::now()).min(settings.tick);
+        if settings.pi_interval.is_some() && !pi_served.is_empty() {
+            wait = wait.min(next_pi.saturating_duration_since(Instant::now()));
+        }
         match wake.recv_timeout(wait) {
             Ok(Wake::Connected) => {
                 let online = status_payload(
@@ -445,6 +483,8 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 );
                 let _ = client.try_publish(&status_topic, settings.qos, true, online.to_string());
                 let _ = client.try_subscribe(&control_topic, settings.qos);
+                // A fresh session restates the retained PI tables at once.
+                next_pi = Instant::now();
                 println!("⚡ [desktop_monitor] connected; status → {status_topic}, control ← {control_topic}");
             }
             Ok(Wake::Control(payload)) => match parse_command(&payload, interval) {

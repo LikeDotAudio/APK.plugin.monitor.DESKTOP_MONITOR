@@ -1,0 +1,83 @@
+{
+  "GPS_and_PPS": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js — the OS Pi Node window walks DATA.PI's tree (OsApi /api/os/fs + /api/os/file) and draws this manifest's name, interface, topic and phase. Nothing publishes the APK.audio/System/BareMetal/PI/{host} topics yet.",
+    "description": {
+      "En": "🛰️ A disciplined reference from a GNSS head with pulse-per-second on a GPIO pin."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "GPS and PPS — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🛰️ GPS and PPS"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "A disciplined reference from a GNSS head with pulse-per-second on a GPIO pin."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "GPS_and_PPS_iface",
+            "lbl": "gpsd + PPS on GPIO18"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "GPS_and_PPS_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/time/gps_and_pps"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "GPS and PPS — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/time/gps_and_pps",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "A disciplined reference from a GNSS head with pulse-per-second on a GPIO pin.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

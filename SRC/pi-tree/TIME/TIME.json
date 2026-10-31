@@ -1,0 +1,82 @@
+{
+  "TIME": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR — apk-desktop-monitor publishes this topic RETAINED, a BareMetalTelemetry row table (node · key · value · unit · last_seen), every pi_interval_s (src/pi.rs); drawn by PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js, the OS Pi Node window.",
+    "description": {
+      "En": "⏰ The Pi as the plant's timekeeper — for its own logs and for every node below it."
+    },
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "TIME — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "⏰ TIME"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The Pi as the plant's timekeeper — for its own logs and for every node below it."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "TIME_iface",
+            "lbl": "PTP / NTP / GNSS"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "TIME_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/time"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "TIME — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/time",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The Pi as the plant's timekeeper — for its own logs and for every node below it.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "PI": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js — the OS Pi Node window walks DATA.PI's tree (OsApi /api/os/fs + /api/os/file) and draws this manifest's name, interface, topic and phase. Nothing publishes the APK.audio/System/BareMetal/PI/{host} topics yet.",
+    "description": {
+      "En": "🍓 The host itself — eighteen domains and 120 modules, each declaring its interface, its topic and its telemetry table."
+    },
+    "implements": null,
+    "control_rule": {
+      "En": "A module gets a Control block when APK.audio owns the lifecycle of the service behind it, and gets none when the host OS or the physical world owns that state and APK.audio only observes. Seven domains are controllable under that rule (API, AUDIO, BROKER, FLEET, GATEWAY, VIDEO, WEB) and eleven are not. A Control block is a promise that something subscribes to its …/enable and …/command topics. Nothing does yet, and every leaf says so in its own `implements` key: 16 of 120 name a real source file and 104 are null. Read the two together — a Control block above a null `implements` is declared and not wired, and that is a specification at L1, not a button that lost its handler.",
+      "controllable": [
+        "API",
+        "AUDIO",
+        "BROKER",
+        "FLEET",
+        "GATEWAY",
+        "VIDEO",
+        "WEB"
+      ],
+      "observed_only": [
+        "DATABASE",
+        "DIAGNOSTICS",
+        "DISCOVERY",
+        "GPIO",
+        "HOST",
+        "IDENTITY",
+        "NETWORK",
+        "ORCHESTRATOR LINK",
+        "SECURITY",
+        "STORAGE",
+        "TIME"
+      ],
+      "controllable_because": "APK.audio starts, stops and commands the service, so the module offers a Control block.",
+      "observed_only_because": "The Pi's OS or the physical world owns the state; APK.audio observes it and does not command it, so there is no Control block."
+    },
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "PI — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🍓 PI"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "eighteen domains and 120 modules, each declaring its interface, its topic and its telemetry table."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "PI_iface",
+            "lbl": "Linux host · filesystem, servable clock, >512 KB RAM"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "PI_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "PI — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "eighteen domains and 120 modules, each declaring its interface, its topic and its telemetry table.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

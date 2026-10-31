@@ -45,3 +45,10 @@ Part of the plugin image (`apk-plugins:local`) as `Plugin-DESKTOP_MONITOR`; live
 - **Shared volumes included** — compose includes `plugin-volumes.yml`; `docker compose config` byte-identical.
 
 Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor` — 35 + 1 passed, no warnings.
+
+## The PI/{host} tree, first cut (2026-10-31)
+
+- **DATA.PI's tree has a publisher** — `src/pi.rs` publishes 7 modules of the IDENTITY, HOST, TIME and NETWORK domains (`identity/device_manifest`, `host`, `host/filesystem_layout`, `time`, `network/interfaces_and_vlans`, `network/bandwidth_monitor`, `network/dns_resolver`) retained as BareMetalTelemetry row tables every `pi_interval_s` (30) on the probe's own `Session`; restated on every connect.
+- **Only declared topics** — each topic from `topics::baremetal("PI", …)`, bound by `apkaudio-ocabin` (DATA.ESP32 tag `esp32-v0.2.0`, patched to the checkout in the engine) to its manifest in the vendored `SRC/pi-tree/` slice; one not declared, or whose manifest does not name `PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR` in `implemented_by`, is logged and not published. Self-test check `the_pi_tree_binds_every_served_topic`.
+- **The vendored slice** — the plugin image copies no DATA.PI tree, so PI.json + the four domains are a build input (`SRC/pi-tree/sync.py`, `--check` to compare). The 7 served manifests carry the new `implemented_by` here already; the same edits to DATA.PI are a handoff (P06), after which `sync.py --check` is in step.
+- **Tests** — `every_served_topic_is_declared_and_names_this_plugin`, `the_manifests_naming_this_plugin_are_exactly_the_served_ones`, `an_unaddressable_host_is_refused`, `every_document_is_a_bare_metal_telemetry_table` (a live sample deserialised into the contract's generated `BareMetalTelemetry`), resolver and rate parsers; `cargo test -p apkaudio-desktop-monitor -p apkaudio-desktop-monitor-pi-tree` — 41 + 1 passed. `docker build --target plugins` — built, `apk-desktop-monitor` present, nothing in FAILED. Live on the next `up-stack.sh` of the plugins (needs owner).

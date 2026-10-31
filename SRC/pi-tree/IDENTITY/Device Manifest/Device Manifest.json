@@ -1,0 +1,83 @@
+{
+  "Device_Manifest": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR — apk-desktop-monitor publishes this topic RETAINED, a BareMetalTelemetry row table (node · key · value · unit · last_seen), every pi_interval_s (src/pi.rs); drawn by PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js, the OS Pi Node window.",
+    "description": {
+      "En": "📋 Model, serial, OS, service versions, and capability list — published at boot and retained."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Device Manifest — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "📋 Device Manifest"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Model, serial, OS, service versions, and capability list — published at boot and retained."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Device_Manifest_iface",
+            "lbl": "Retained JSON"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Device_Manifest_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/identity/device_manifest"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Device Manifest — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/identity/device_manifest",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Model, serial, OS, service versions, and capability list — published at boot and retained.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

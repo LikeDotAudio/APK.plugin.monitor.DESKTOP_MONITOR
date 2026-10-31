@@ -1,0 +1,83 @@
+{
+  "Interfaces_and_VLANs": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR — apk-desktop-monitor publishes this topic RETAINED, a BareMetalTelemetry row table (node · key · value · unit · last_seen), every pi_interval_s (src/pi.rs); drawn by PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js, the OS Pi Node window.",
+    "description": {
+      "En": "🧵 Multiple NICs, tagged VLANs, and separation of control from media traffic."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Interfaces and VLANs — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🧵 Interfaces and VLANs"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Multiple NICs, tagged VLANs, and separation of control from media traffic."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Interfaces_and_VLANs_iface",
+            "lbl": "systemd-networkd, 802.1Q"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Interfaces_and_VLANs_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/network/interfaces_and_vlans"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Interfaces and VLANs — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/network/interfaces_and_vlans",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Multiple NICs, tagged VLANs, and separation of control from media traffic.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

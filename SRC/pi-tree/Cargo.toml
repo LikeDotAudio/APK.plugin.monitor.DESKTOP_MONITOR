@@ -1,0 +1,17 @@
+[package]
+name = "apkaudio-desktop-monitor-pi-tree"
+version = "0.1.0"
+edition = "2021"
+description = "The DATA.PI manifests PLUGIN.DESKTOP_MONITOR publishes (IDENTITY, HOST, TIME, NETWORK), compiled in and read by apkaudio-ocabin."
+license = "MIT"
+publish = false
+
+# A VENDORED BUILD INPUT, not a second catalogue: PI.json and the four domain
+# folders copied from DATA.PI SRC/ by `sync.py` (the plugin image copies no
+# DATA.PI tree). The one reader is DATA.ESP32's apkaudio-ocabin, by release tag;
+# in the monorepo the engine workspace's [patch] resolves it to the checkout.
+[dependencies]
+apkaudio-ocabin = { git = "https://github.com/LikeDotAudio/APK.plugin.modules.ESP32", tag = "esp32-v0.2.0" }
+
+[build-dependencies]
+apkaudio-ocabin = { git = "https://github.com/LikeDotAudio/APK.plugin.modules.ESP32", tag = "esp32-v0.2.0", default-features = false }

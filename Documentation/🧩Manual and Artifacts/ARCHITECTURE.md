@@ -19,6 +19,8 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 | File | Role |
 |---|---|
 | `src/lib.rs` | `Settings::from_ini` / `load`, `TARGET`, `ProbeTopics`, `status_payload` (`v`, identity), `parse_command`, signal pipe, `run_agent` (session from the runner's `Session`, Will at the configured QoS). |
+| `src/pi.rs` | The PI/{host} tree: `SERVED` (7 module paths), `served` (contract-built topics bound to their vendored manifests, which must name this plugin), `PiSampler` (rows), `table` (BareMetalTelemetry). |
+| `pi-tree/` | Crate `apkaudio-desktop-monitor-pi-tree`: DATA.PI's PI.json + IDENTITY/HOST/TIME/NETWORK vendored (`sync.py`), compiled in and read by `apkaudio-ocabin`. |
 | `src/identity.rs` | `Identity`: hostname (the address) + `machine_id` + default-route `mac` (the identity). |
 | `vectors/probe_documents.json` | The fixed key sets of the telemetry and status documents, version 1. |
 | `src/telemetry.rs` | `Sampler::sample`: the document section by section (`os`, `cpu`, `memory`, `swap`, `storage`, `network`, `processes`), rates from successive counter reads, `metrics` filter. |

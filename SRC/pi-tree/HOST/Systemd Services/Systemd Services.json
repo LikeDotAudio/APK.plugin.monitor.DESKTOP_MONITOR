@@ -1,0 +1,83 @@
+{
+  "Systemd_Services": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js — the OS Pi Node window walks DATA.PI's tree (OsApi /api/os/fs + /api/os/file) and draws this manifest's name, interface, topic and phase. Nothing publishes the APK.audio/System/BareMetal/PI/{host} topics yet.",
+    "description": {
+      "En": "🎛️ Every APK process as a supervised unit with restart policy, dependency ordering, and journald logging. No screen sessions, no nohup."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Systemd Services — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🎛️ Systemd Services"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "Every APK process as a supervised unit with restart policy, dependency ordering, and journald logging. No screen sessions, no nohup."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Systemd_Services_iface",
+            "lbl": "systemd units in /etc/systemd/system"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Systemd_Services_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/host/systemd_services"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Systemd Services — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/host/systemd_services",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "Every APK process as a supervised unit with restart policy, dependency ordering, and journald logging. No screen sessions, no nohup.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

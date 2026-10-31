@@ -1,0 +1,83 @@
+{
+  "Docker_Compose_Stack": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js — the OS Pi Node window walks DATA.PI's tree (OsApi /api/os/fs + /api/os/file) and draws this manifest's name, interface, topic and phase. Nothing publishes the APK.audio/System/BareMetal/PI/{host} topics yet.",
+    "description": {
+      "En": "🐳 The containerised half of the host — mosquitto, MariaDB, and the APK.audio services — declared in one file that survives a card swap."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Docker Compose Stack — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🐳 Docker Compose Stack"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "The containerised half of the host — mosquitto, MariaDB, and the APK.audio services — declared in one file that survives a card swap."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Docker_Compose_Stack_iface",
+            "lbl": "docker compose, see docktor.py integration"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Docker_Compose_Stack_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/host/docker_compose_stack"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Docker Compose Stack — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/host/docker_compose_stack",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "The containerised half of the host — mosquitto, MariaDB, and the APK.audio services — declared in one file that survives a card swap.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

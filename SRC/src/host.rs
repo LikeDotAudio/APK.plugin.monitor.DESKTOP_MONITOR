@@ -395,6 +395,101 @@ pub fn local_clock() -> String {
     local_iso_now().get(11..19).unwrap_or("").to_string()
 }
 
+// ── Reads for the PI/{host} tree (src/pi.rs) ──────────────────────────────
+
+/// Received / sent bytes per interface not excluded, from `/proc/net/dev`.
+pub fn net_by_interface(exclude: &[String]) -> BTreeMap<String, (u64, u64)> {
+    read("/proc/net/dev")
+        .map(|t| procfs::parse_net_dev(&t))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(name, ..)| !excluded(exclude, name))
+        .map(|(name, rx, tx)| (name, (rx, tx)))
+        .collect()
+}
+
+/// One network interface as sysfs lists it (host networking: the host's).
+pub struct Interface {
+    pub name: String,
+    pub operstate: Option<String>,
+    pub mac: Option<String>,
+    pub mtu: Option<u64>,
+    /// Mb/s; `None` where the driver reports none (or -1: no link).
+    pub speed_mbps: Option<u64>,
+}
+
+/// Every interface under `/sys/class/net` not excluded, by name.
+pub fn interfaces(exclude: &[String]) -> Vec<Interface> {
+    entries("/sys/class/net")
+        .into_iter()
+        .filter(|p| !excluded(exclude, file_name(p)))
+        .map(|p| Interface {
+            name: file_name(&p).to_string(),
+            operstate: read_trimmed(p.join("operstate")),
+            mac: read_trimmed(p.join("address")).filter(|m| m != "00:00:00:00:00:00"),
+            mtu: read_trimmed(p.join("mtu")).and_then(|v| v.parse().ok()),
+            speed_mbps: read_trimmed(p.join("speed")).and_then(|v| v.parse::<i64>().ok()).filter(|v| *v > 0).map(|v| v as u64),
+        })
+        .collect()
+}
+
+/// `/etc/resolv.conf` — the host's through the `/host` bind first.
+pub fn resolv_conf() -> Option<String> {
+    host_root().and_then(|root| read(format!("{root}/etc/resolv.conf"))).or_else(|| read("/etc/resolv.conf"))
+}
+
+/// What the board says it is: the device-tree model (a Pi), else DMI's
+/// vendor + product (a PC). `None` where neither is readable.
+pub fn hardware_model() -> Option<String> {
+    if let Some(m) = read("/proc/device-tree/model").map(|t| t.trim_end_matches('\0').trim().to_string()).filter(|m| !m.is_empty()) {
+        return Some(m);
+    }
+    let vendor = read_trimmed("/sys/class/dmi/id/sys_vendor");
+    let product = read_trimmed("/sys/class/dmi/id/product_name");
+    match (vendor, product) {
+        (Some(v), Some(p)) => Some(format!("{v} {p}")),
+        (v, p) => v.or(p),
+    }
+}
+
+/// The kernel clock's discipline, from `adjtimex(2)` with no modes set (a
+/// read; needs no capability): (synchronised, max error µs, est. error µs).
+/// `None` when the call fails.
+pub fn clock_discipline() -> Option<(bool, i64, i64)> {
+    let mut t: libc::timex = unsafe { std::mem::zeroed() };
+    // SAFETY: modes = 0 asks only to read; the kernel fills our struct.
+    let state = unsafe { libc::adjtimex(&mut t) };
+    if state < 0 {
+        return None;
+    }
+    let synced = state != libc::TIME_ERROR && (t.status & libc::STA_UNSYNC) == 0;
+    Some((synced, t.maxerror as i64, t.esterror as i64))
+}
+
+/// UTC now as `YYYY-MM-DDTHH:MM:SSZ` — the `last_seen` a BareMetalTelemetry row carries.
+pub fn utc_iso_now() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: gmtime_r writes into our own struct and keeps no pointer.
+    if unsafe { libc::gmtime_r(&secs, &mut tm) }.is_null() {
+        return String::new();
+    }
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
+}
+
+/// Seconds since boot, from `/proc/uptime`.
+pub fn uptime_s() -> Option<f64> {
+    read("/proc/uptime")?.split_whitespace().next()?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

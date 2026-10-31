@@ -1,0 +1,83 @@
+{
+  "Boot_and_Provisioning": {
+    "type": "OcaBin",
+    "schema_version": 1,
+    "phase": "live",
+    "implemented_by": "PODS/POD.THIN/OS/Pi Node/pi-node/read-pi-node.js — the OS Pi Node window walks DATA.PI's tree (OsApi /api/os/fs + /api/os/file) and draws this manifest's name, interface, topic and phase. Nothing publishes the APK.audio/System/BareMetal/PI/{host} topics yet.",
+    "description": {
+      "En": "🥾 First-boot bring-up: hostname, keys, network, role. A Pi should go from blank card to enrolled host with no keyboard attached."
+    },
+    "implements": null,
+    "behavior": {
+      "overflow_ns": "auto"
+    },
+    "blocks": {
+      "Identity": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Boot and Provisioning — identity and binding"
+        },
+        "layout_columns": 2,
+        "fields": {
+          "identity": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "🥾 Boot and Provisioning"
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "purpose": {
+            "type": "_Label",
+            "domain": {
+              "units": null
+            },
+            "label": {
+              "En": "First-boot bring-up: hostname, keys, network, role. A Pi should go from blank card to enrolled host with no keyboard attached."
+            },
+            "AES70": "OcaStringSensor"
+          },
+          "interface": {
+            "type": "_ValueBox",
+            "id": "Boot_and_Provisioning_iface",
+            "lbl": "cloud-init / firstrun.sh"
+          },
+          "topic": {
+            "type": "_ValueBox",
+            "id": "Boot_and_Provisioning_topic",
+            "lbl": "APK.audio/System/BareMetal/PI/{host}/host/boot_and_provisioning"
+          }
+        }
+      },
+      "Telemetry": {
+        "type": "OcaTable",
+        "description": "Boot and Provisioning — live telemetry",
+        "topic": "APK.audio/System/BareMetal/PI/{host}/host/boot_and_provisioning",
+        "headers": [
+          "node",
+          "key",
+          "value",
+          "unit",
+          "quality",
+          "last_seen"
+        ],
+        "read_cvs": true,
+        "write_cvs": false,
+        "Add_Row": false,
+        "Delete_Row": false,
+        "Undo": false,
+        "height": 8,
+        "Sort": true,
+        "data": {},
+        "notes": "First-boot bring-up: hostname, keys, network, role. A Pi should go from blank card to enrolled host with no keyboard attached.",
+        "layout": {
+          "sticky": "ew",
+          "padx": 5,
+          "pady": 5
+        }
+      }
+    }
+  }
+}

@@ -64,11 +64,34 @@ plugin has under `APK.audio/System/Protocols/desktop_monitor/…` — `config`,
 
 The telemetry document keeps the Python probe's keys (`cpu.load_avg.15m`, `memory.percent`, `storage.partitions`, …) because the multiviewer and the NMOS bridge key into them, plus `v` (document version, 1), `machine_id` and `mac`. The exact key set of both documents is `SRC/vectors/probe_documents.json`, held by tests — consumers can test against the same file. `os.python_version` is gone — there is no Python.
 
+### The PI/{host} tree (DATA.PI)
+
+The first publisher of DATA.PI's `APK.audio/System/BareMetal/PI/{host}` tree, in
+the four domains that hold on any Linux host. Seven modules, each a RETAINED
+`BareMetalTelemetry` row table (`[{node, key, value, unit?, last_seen}]`) every
+`pi_interval_s` (30; 0 = off), `{host}` = the hostname:
+
+| Topic under `PI/{host}/` | Rows |
+|---|---|
+| `identity/device_manifest` | hostname, machine_id, mac, model, os.*, probe, probe_version |
+| `host` | uptime, load.1m/5m/15m, cpu.cores, memory.used, swap.used, processes |
+| `host/filesystem_layout` | `<mount>.fstype`, `.size` (GB), `.used` (%) |
+| `time` | utc, synchronised, max_error / est_error (µs, `adjtimex`) |
+| `network/interfaces_and_vlans` | `<if>.state`, `.mac`, `.mtu`, `.speed`, `.ipv4` |
+| `network/bandwidth_monitor` | `<if>.rx` / `.tx` (B/s) |
+| `network/dns_resolver` | `nameserver.N`, `search.N` |
+
+Only topics the reader accepts are published: each is minted by the contract and
+bound by `apkaudio-ocabin` (DATA.ESP32, tag `esp32-v0.2.0`) to its manifest in
+`SRC/pi-tree/` — DATA.PI's PI.json + IDENTITY/HOST/TIME/NETWORK, vendored by
+`SRC/pi-tree/sync.py` because the plugin image copies no DATA.PI tree — and that
+manifest must name this plugin in `implemented_by` (`src/pi.rs`, `served`).
+
 ## Config
 
 Everything is in `SRC/config.ini` under `[desktop_monitor]` — `name`,
 `interval`, `min_interval`, `probe_kind`,
-`keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, which sections to publish
+`keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, `pi_interval_s`, which sections to publish
 (`metrics`: `os, cpu, memory, swap, storage, network, processes`), which
 filesystem types to size (`filesystems`), which interfaces to leave out
 (`exclude_interfaces`, exact names or `prefix*`). The code has no defaults: a

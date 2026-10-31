@@ -12,6 +12,9 @@ apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", t
 libc = "0.2"
 rumqttc = "0.24"
 serde_json = "1"
+# The PI/{host} tree (src/pi.rs): DATA.PI's IDENTITY/HOST/TIME/NETWORK manifests,
+# vendored in pi-tree/ and read by DATA.ESP32's apkaudio-ocabin (by tag, there).
+apkaudio-desktop-monitor-pi-tree = { path = "pi-tree" }
 
 [[bin]]
 name = "apk-desktop-monitor"

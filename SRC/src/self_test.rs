@@ -45,6 +45,15 @@ pub fn self_test(depth: Depth) -> Report {
         crate::Settings::from_ini(CONFIG_INI).map(|_| ()),
     ));
     report.record(Check::from_result(
+        "the_pi_tree_binds_every_served_topic",
+        Depth::Own,
+        "each PI/{host} module this probe fills is declared by its vendored DATA.PI manifest, naming this plugin",
+        {
+            let (_, refused) = crate::pi::served("selftest");
+            if refused.is_empty() { Ok(()) } else { Err(refused.join("; ")) }
+        },
+    ));
+    report.record(Check::from_result(
         "a_proc_stat_line_still_parses",
         Depth::Own,
         "a fixture /proc/stat reads back as the ticks it holds",
