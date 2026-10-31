@@ -33,6 +33,11 @@ COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTO
 - No registry: the image is built on each bench.
 - That the telemetry matches the host (`df`, `ps`) is checked by hand.
 
+## Delivered 2026-10-31: portable file names (no `:` `|` or case twins)
+
+- The monorepo now checks out on Windows and macOS: no tracked name holds `<>:"|?*`, a trailing dot or space, a device name or a case-only twin. Colon folders became dot folders (the POD.x convention).
+- References to the renamed folders updated (`K8.runner.py`). Docs/comments only, no behaviour change.
+
 ## Delivered from the 2026-10-30 audit
 
 Part of the plugin image (`apk-plugins:local`) as `Plugin-DESKTOP_MONITOR`; live after the next `up-stack.sh` of the plugins (needs owner).
