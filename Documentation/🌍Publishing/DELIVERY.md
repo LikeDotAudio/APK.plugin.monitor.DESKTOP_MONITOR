@@ -29,7 +29,7 @@ COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTO
 
 ## Not automated
 
-- The monorepo CI builds and tests nothing here; this repository's CI runs the SDK's `plugin-ci.yml@sdk-v0.5`.
+- The monorepo CI builds and tests nothing here; this repository's CI runs the SDK's `plugin-ci.yml@sdk-v0.7` (the tag `SRC/Cargo.toml` pins); it is red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private DATA.ESP32 ocabin (`esp32-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner.
 - No registry: the image is built on each bench.
 - That the telemetry matches the host (`df`, `ps`) is checked by hand.
 
@@ -41,7 +41,7 @@ Part of the plugin image (`apk-plugins:local`) as `Plugin-DESKTOP_MONITOR`; live
 - **Identity** — `src/identity.rs`: `machine_id` (`/host/etc/machine-id`, else `/etc/machine-id`) and the default-route interface's `mac` in both documents (tested parsers). The client id is the runner's `Session` id, no longer `prefix + hostname` (`client_id_prefix` removed from config.ini). Kept by design: the topic key stays the hostname for its consumers (PRINCIPLES.md).
 - **Probe root from the contract** — `TARGET = "MonitorProbes"` (test: in `topics::BAREMETAL_TARGETS`); config.ini keeps only `probe_kind = LinuxDesktop`.
 - **`v` in both documents** — `DOCUMENT_VERSION` = 1 in telemetry and status (Will and goodbye included).
-- **CI pinned** — `plugin-ci.yml@sdk-v0.5`. Standalone needs the next SDK tag for `Session` (needs owner).
+- **CI pinned** — `plugin-ci.yml@sdk-v0.5` at the time; standalone needed the next SDK tag for `Session` (since re-pinned to `sdk-v0.7`, which carries it — see the last bullet).
 - **Shared volumes included** — compose includes `plugin-volumes.yml`; `docker compose config` byte-identical.
 
 Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor` — 35 + 1 passed, no warnings.
@@ -52,3 +52,4 @@ Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-deskto
 - **Only declared topics** — each topic from `topics::baremetal("PI", …)`, bound by `apkaudio-ocabin` (DATA.ESP32 tag `esp32-v0.2.0`, patched to the checkout in the engine) to its manifest in the vendored `SRC/pi-tree/` slice; one not declared, or whose manifest does not name `PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR` in `implemented_by`, is logged and not published. Self-test check `the_pi_tree_binds_every_served_topic`.
 - **The vendored slice** — the plugin image copies no DATA.PI tree, so PI.json + the four domains are a build input (`SRC/pi-tree/sync.py`, `--check` to compare). The 7 served manifests carry the new `implemented_by` here already; the same edits to DATA.PI are a handoff (P06), after which `sync.py --check` is in step.
 - **Tests** — `every_served_topic_is_declared_and_names_this_plugin`, `the_manifests_naming_this_plugin_are_exactly_the_served_ones`, `an_unaddressable_host_is_refused`, `every_document_is_a_bare_metal_telemetry_table` (a live sample deserialised into the contract's generated `BareMetalTelemetry`), resolver and rate parsers; `cargo test -p apkaudio-desktop-monitor -p apkaudio-desktop-monitor-pi-tree` — 41 + 1 passed. `docker build --target plugins` — built, `apk-desktop-monitor` present, nothing in FAILED. Live on the next `up-stack.sh` of the plugins (needs owner).
+- **SDK pins at `sdk-v0.7`** (43e7d26) — runner, contracts and `plugin-ci.yml`. Verified 2026-10-31: `git archive HEAD` alone, `cargo test --all-targets` against GitHub — 41 + 1 pass (41 lib + `pi-tree` 1); plugin-ci's compose step reproduced (`plugin-base.yml` + `plugin-volumes.yml` from `sdk-v0.7`, `docker compose config -q`) passes. On GitHub the CI is red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private DATA.ESP32 ocabin (`esp32-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner.

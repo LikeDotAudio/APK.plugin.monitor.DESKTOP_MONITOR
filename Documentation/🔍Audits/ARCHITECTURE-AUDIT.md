@@ -10,7 +10,7 @@ It publishes host telemetry for a workstation (CPU, memory, swap, disks, network
 ## Context map
 | Talks to | How (topic / endpoint / file / import) | Relationship |
 |---|---|---|
-| APK.plugin.SDK (`apk-plugin-runner`, `apkaudio-contracts`) | git tag `sdk-v0.5`; `broker_auth::credentials()` | Conformist to Published Language |
+| APK.plugin.SDK (`apk-plugin-runner`, `apkaudio-contracts`) | git tag `sdk-v0.7`; `broker_auth::credentials()` | Conformist to Published Language |
 | DISCOVERY.Engine | compose `extends:` `plugin-base.yml` (`plugin-host`), shared image, `include:`d under profile `desktop` | Customer |
 | Host kernel | `/proc`, `/sys`, `/host` bind read-only, `pid: host`; libc `statvfs`/`getifaddrs`/`uname` | Anti-Corruption Layer (`procfs.rs`, `host.rs`) |
 | Bus consumers (multiviewer, NMOS bridge, `contracts/topics.rs` `MonitorProbes`) | `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/{hostname}/{telemetry,status,control}` | Published Language |
