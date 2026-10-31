@@ -39,13 +39,16 @@
 //! per session. So this is a second session, with this probe's Will on it,
 //! exactly as the Python probe had.
 //!
-//! # Why a signal is caught
+//! # Why a stop is drained
 //!
 //! `graceful_shutdown` is the one offline document that can be stamped with a
 //! truthful `at`. The Python probe wrote it only on Ctrl+C: as a container's
 //! PID 1 with no SIGTERM handler, `docker stop` waited ten seconds and killed
-//! it, and the Will spoke instead. SIGTERM and SIGINT both land here now, so a
-//! stopped container says it was stopped.
+//! it, and the Will spoke instead. The runner owns SIGTERM and SIGINT
+//! (PLAN-3428.01, RP-01): this agent registers its goodbye with
+//! `apk_plugin_runner::at_stop`, the runner runs it on a stop and then exits
+//! 143 like every plugin — so a stopped container says it was stopped, and
+//! `docker ps -a` says the same thing for it as for the rest.
 
 pub mod host;
 pub mod identity;
@@ -59,7 +62,6 @@ use apk_plugin_runner::session::Session;
 use identity::Identity;
 use rumqttc::{Client, Event, LastWill, Outgoing, Packet, QoS};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -299,46 +301,6 @@ pub fn parse_command(payload: &[u8], current: Duration) -> Result<Command, Strin
 enum Wake {
     Connected,
     Control(Vec<u8>),
-    Shutdown,
-    Flushed,
-}
-
-/// The write end of the signal pipe; -1 until [`catch_stop_signals`] runs.
-static SIGNAL_PIPE: AtomicI32 = AtomicI32::new(-1);
-
-extern "C" fn on_stop_signal(_: libc::c_int) {
-    let fd = SIGNAL_PIPE.load(Ordering::Relaxed);
-    if fd >= 0 {
-        let byte = 1u8;
-        // SAFETY: write(2) is async-signal-safe; one byte into our own pipe.
-        unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
-    }
-}
-
-/// SIGTERM and SIGINT become a [`Wake::Shutdown`]. A signal handler may do
-/// almost nothing, so it writes one byte to a pipe and a plain thread turns
-/// the byte into a message — no polling, no flag checked on a timer.
-fn catch_stop_signals(wake: mpsc::Sender<Wake>) {
-    let mut fds = [0 as libc::c_int; 2];
-    // SAFETY: pipe(2) fills two descriptors we own for the life of the process.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        eprintln!("⚠️  [desktop_monitor] no signal pipe; a stop will be reported by the Will");
-        return;
-    }
-    SIGNAL_PIPE.store(fds[1], Ordering::Relaxed);
-    let handler = on_stop_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-    // SAFETY: installing a handler that only calls write(2).
-    unsafe {
-        libc::signal(libc::SIGTERM, handler);
-        libc::signal(libc::SIGINT, handler);
-    }
-    let read_fd = fds[0];
-    std::thread::spawn(move || {
-        let mut byte = 0u8;
-        // SAFETY: a blocking one-byte read from our own pipe.
-        while unsafe { libc::read(read_fd, (&mut byte as *mut u8).cast(), 1) } != 1 {}
-        let _ = wake.send(Wake::Shutdown);
-    });
 }
 
 /// The probe. Never returns while it is working; returns only when its config
@@ -381,7 +343,8 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     println!("🚀 [desktop_monitor] {} on {hostname} → {mqtt_host}:{mqtt_port}", settings.name);
 
     let (wake_tx, wake) = mpsc::channel();
-    catch_stop_signals(wake_tx.clone());
+    // The DISCONNECT leaving the wire, which is what the goodbye waits for.
+    let (flushed_tx, flushed) = mpsc::channel::<()>();
     {
         let control_topic = control_topic.clone();
         std::thread::spawn(move || {
@@ -399,7 +362,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                     Event::Incoming(Packet::ConnAck(_)) => Wake::Connected,
                     Event::Incoming(Packet::Publish(p)) if p.topic == control_topic => Wake::Control(p.payload.to_vec()),
                     Event::Outgoing(Outgoing::Disconnect) => {
-                        let _ = wake_tx.send(Wake::Flushed);
+                        let _ = flushed_tx.send(());
                         return;
                     }
                     _ => continue,
@@ -409,6 +372,22 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 }
             }
         });
+    }
+
+    // A STOP IS THE RUNNER'S (RP-01): it calls this between SIGTERM and its
+    // exit 143, and bounds it by APK_PLUGIN_DRAIN_SECS; `shutdown_grace_s`
+    // bounds it first.
+    {
+        let goodbye = Goodbye {
+            client: client.clone(),
+            status_topic: status_topic.clone(),
+            qos: settings.qos,
+            grace: settings.shutdown_grace,
+            who: who.clone(),
+            name: settings.name.clone(),
+            connected_at: connected_at.clone(),
+        };
+        apk_plugin_runner::at_stop("desktop_monitor:goodbye", move || goodbye.say(&flushed));
     }
 
     let mut sampler = telemetry::Sampler::new(who.clone(), settings.filters.clone());
@@ -499,46 +478,48 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 }
                 Err(why) => eprintln!("⚠️  [desktop_monitor] control payload not understood: {why}"),
             },
-            Ok(Wake::Shutdown) => shut_down(&client, &wake, &settings, &status_topic, &who, &connected_at),
-            Ok(Wake::Flushed) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
     }
 }
 
-/// The one offline document that can be stamped: it is written at the actual
-/// moment of leaving, so its `at` is a truthful time of death.
-fn shut_down(
-    client: &Client,
-    wake: &mpsc::Receiver<Wake>,
-    settings: &Settings,
-    status_topic: &str,
-    who: &Identity,
-    connected_at: &str,
-) -> ! {
-    println!("🛑 [desktop_monitor] stopping");
-    let goodbye = status_payload(
-        "offline",
-        who,
-        &settings.name,
-        connected_at,
-        Some(&host::local_iso_now()),
-        Some("graceful_shutdown"),
-    );
-    let _ = client.try_publish(status_topic, settings.qos, true, goodbye.to_string());
-    // Requests leave in order, so the goodbye is on the wire before the
-    // DISCONNECT that follows it — which is also what stops the broker firing
-    // the Will. Waiting for that DISCONNECT is waiting for the goodbye.
-    let _ = client.try_disconnect();
-    let deadline = Instant::now() + settings.shutdown_grace;
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        match wake.recv_timeout(left) {
-            Ok(Wake::Flushed) | Err(_) => break,
-            Ok(_) => {}
+/// What the goodbye needs, owned, so the runner's drain thread can say it.
+struct Goodbye {
+    client: Client,
+    status_topic: String,
+    qos: QoS,
+    grace: Duration,
+    who: Identity,
+    name: String,
+    connected_at: String,
+}
+
+impl Goodbye {
+    /// The one offline document that can be stamped: it is written at the
+    /// actual moment of leaving, so its `at` is a truthful time of death.
+    /// Returns once the DISCONNECT is on the wire or `grace` has passed; the
+    /// runner exits after it.
+    fn say(self, flushed: &mpsc::Receiver<()>) {
+        println!("🛑 [desktop_monitor] stopping");
+        let goodbye = status_payload(
+            "offline",
+            &self.who,
+            &self.name,
+            &self.connected_at,
+            Some(&host::local_iso_now()),
+            Some("graceful_shutdown"),
+        );
+        let _ = self.client.try_publish(&self.status_topic, self.qos, true, goodbye.to_string());
+        // Requests leave in order, so the goodbye is on the wire before the
+        // DISCONNECT that follows it — which is also what stops the broker
+        // firing the Will. Waiting for that DISCONNECT is waiting for the goodbye.
+        let _ = self.client.try_disconnect();
+        match flushed.recv_timeout(self.grace) {
+            Ok(()) => println!("👋 [desktop_monitor] shut down cleanly"),
+            Err(_) => eprintln!("⚠️  [desktop_monitor] the goodbye did not leave within {:?}", self.grace),
         }
     }
-    println!("👋 [desktop_monitor] shut down cleanly");
-    std::process::exit(0);
 }
 
 #[cfg(test)]
