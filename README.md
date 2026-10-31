@@ -52,7 +52,10 @@ file (no `APK_HOST_ROOT`), partitions fall back to `/proc/self/mounts`.
 | `…/<host>/control` (subscribed) | `{"command":"refresh"}` / `"ping"` (or `"action"`) publish now; `{"command":"set_interval","value":n}`, never below `min_interval` | — |
 
 `<host>` is `/proc/sys/kernel/hostname`; the address is
-`{topic_base}/{probe_path}/{hostname}` from `config.ini`. Plus what every runner
+`APK.audio/System/BareMetal/{probe_path}/{hostname}`, built by
+`apkaudio_contracts::topics::baremetal_stream` (`telemetry`, `control`) and
+`topics::baremetal` (`status`) — `probe_path`'s first segment is the BareMetal
+target (`MonitorProbes`), validated by the contract when the config loads. Plus what every runner
 plugin has under `APK.audio/System/Protocols/desktop_monitor/…` — `config`,
 `status`, `host`, `incoming/{state,telemetry,api}`, `outgoing/selftest`.
 
@@ -61,7 +64,7 @@ The telemetry document keeps the Python probe's keys (`cpu.load_avg.15m`, `memor
 ## Config
 
 Everything is in `SRC/config.ini` under `[desktop_monitor]` — `name`,
-`interval`, `min_interval`, `topic_base`, `probe_path`, `client_id_prefix`,
+`interval`, `min_interval`, `probe_path`, `client_id_prefix`,
 `keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, which sections to publish
 (`metrics`: `os, cpu, memory, swap, storage, network, processes`), which
 filesystem types to size (`filesystems`), which interfaces to leave out

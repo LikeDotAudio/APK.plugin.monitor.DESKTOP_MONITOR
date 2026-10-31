@@ -12,14 +12,22 @@
 //! # Topics
 //!
 //! ```text
-//! {topic_base}/{probe_path}/{hostname}/telemetry  ← one sample, every `interval` s (not retained)
-//! {topic_base}/{probe_path}/{hostname}/status     ← online / offline document (retained, and the Will)
-//! {topic_base}/{probe_path}/{hostname}/control    → {"command": "refresh" | "ping" | "set_interval", "value": n}
+//! APK.audio/System/BareMetal/{probe_path}/{hostname}/telemetry  ← one sample, every `interval` s (not retained)
+//! APK.audio/System/BareMetal/{probe_path}/{hostname}/status     ← online / offline document (retained, and the Will)
+//! APK.audio/System/BareMetal/{probe_path}/{hostname}/control    → {"command": "refresh" | "ping" | "set_interval", "value": n}
 //! ```
 //!
 //! With the shipped config that is `APK.audio/System/BareMetal/MonitorProbes/
 //! LinuxDesktop/<host>/…`, the address the Python probe used — the
 //! multiviewer, the NMOS bridge and the topic grammar all name it.
+//!
+//! BUILT BY THE CONTRACT, never by `format!` (RP-07, LOOSE-sdk-plugin-desktop-monitor).
+//! `probe_path`'s first segment is the BareMetal target (`MonitorProbes`, one
+//! of `topics::BAREMETAL_TARGETS`) and the rest is the path to the host:
+//! `topics::baremetal_stream` mints `telemetry` / `control` and
+//! `topics::baremetal` the retained `status`, so the target, every segment
+//! and the stream leaves are validated by the grammar that declares them.
+//! The root (`APK.audio/System/BareMetal`) is the contract's, not config's.
 //!
 //! # Why this agent keeps its own broker session
 //!
@@ -43,6 +51,7 @@ pub mod procfs;
 pub mod self_test;
 pub mod telemetry;
 
+use apkaudio_contracts::topics::{self, TopicError};
 use rumqttc::{Client, Event, LastWill, MqttOptions, Outgoing, Packet, QoS};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -70,8 +79,8 @@ pub struct Settings {
     pub interval: Duration,
     /// The shortest interval `set_interval` may ask for.
     pub min_interval: Duration,
-    pub topic_base: String,
-    /// The segments between `topic_base` and the host name.
+    /// The segments between `APK.audio/System/BareMetal` and the host name:
+    /// the BareMetal target first (`MonitorProbes`), then the probe's own path.
     pub probe_path: String,
     /// Prefixed to the host name to make this session's MQTT client id.
     pub client_id_prefix: String,
@@ -103,7 +112,7 @@ impl Settings {
             }
         };
         let raw = [
-            "name", "interval", "min_interval", "topic_base", "probe_path", "client_id_prefix", "keep_alive", "qos",
+            "name", "interval", "min_interval", "probe_path", "client_id_prefix", "keep_alive", "qos",
             "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces",
         ]
         .map(|k| (k, get(k)));
@@ -128,12 +137,17 @@ impl Settings {
         if let Some(unknown) = metrics.iter().find(|m| !telemetry::SECTIONS.contains(&m.as_str())) {
             return Err(format!("metrics names {unknown:?}; the sections are {}", telemetry::SECTIONS.join(", ")));
         }
+        // The probe address is validated HERE, by the contract, with a stand-in
+        // host: a probe_path the grammar refuses is a config error named at
+        // load, not a malformed topic found by a subscriber.
+        let probe_path = v("probe_path").trim_matches('/').to_string();
+        ProbeTopics::build(&probe_path, "host")
+            .map_err(|e| format!("probe_path = {probe_path:?} is not a BareMetal address: {e}"))?;
         Ok(Settings {
             name: v("name").to_string(),
             interval: secs("interval")?,
             min_interval: secs("min_interval")?,
-            topic_base: v("topic_base").trim_end_matches('/').to_string(),
-            probe_path: v("probe_path").trim_matches('/').to_string(),
+            probe_path,
             client_id_prefix: v("client_id_prefix").to_string(),
             keep_alive: secs("keep_alive")?,
             qos,
@@ -154,9 +168,39 @@ impl Settings {
         Self::from_ini(&format!("{CONFIG_INI}\n{}", overlay.unwrap_or_default()))
     }
 
-    /// `{topic_base}/{probe_path}/{hostname}` — everything under it is this host's.
-    pub fn probe_topic(&self, hostname: &str) -> String {
-        format!("{}/{}/{}", self.topic_base, self.probe_path, hostname)
+    /// This host's three topics, built by the contract.
+    pub fn probe_topics(&self, hostname: &str) -> Result<ProbeTopics, TopicError> {
+        ProbeTopics::build(&self.probe_path, hostname)
+    }
+}
+
+/// The three addresses this probe owns, under
+/// `APK.audio/System/BareMetal/{probe_path}/{hostname}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeTopics {
+    /// One sample, every `interval` — a stream leaf, not retained.
+    pub telemetry: String,
+    /// The online / offline document — retained, and the Will.
+    pub status: String,
+    /// Commands in — a stream leaf.
+    pub control: String,
+}
+
+impl ProbeTopics {
+    /// `probe_path` = `{target}/{segment}/…`; the contract validates the target
+    /// against `BAREMETAL_TARGETS`, every segment and the host as addresses,
+    /// and the leaves against `BAREMETAL_STREAM_LEAVES`.
+    pub fn build(probe_path: &str, hostname: &str) -> Result<Self, TopicError> {
+        let mut segments = probe_path.split('/');
+        let target = segments.next().unwrap_or_default();
+        let mut path: Vec<&str> = segments.collect();
+        path.push(hostname);
+        let status_path: Vec<&str> = path.iter().copied().chain(["status"]).collect();
+        Ok(ProbeTopics {
+            telemetry: topics::baremetal_stream(target, &path, "telemetry")?,
+            status: topics::baremetal(target, &status_path)?,
+            control: topics::baremetal_stream(target, &path, "control")?,
+        })
     }
 }
 
@@ -289,10 +333,16 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         }
     };
     let hostname = host::hostname();
-    let probe_topic = settings.probe_topic(&hostname);
-    let telemetry_topic = format!("{probe_topic}/telemetry");
-    let status_topic = format!("{probe_topic}/status");
-    let control_topic = format!("{probe_topic}/control");
+    let ProbeTopics { telemetry: telemetry_topic, status: status_topic, control: control_topic } =
+        match settings.probe_topics(&hostname) {
+            Ok(t) => t,
+            Err(why) => {
+                // An empty or unaddressable kernel hostname: there is no topic
+                // this host could be reported under, so say so and stop.
+                eprintln!("🛑 [desktop_monitor] hostname {hostname:?} is not a topic address: {why}");
+                return;
+            }
+        };
 
     // Stamped on the line above the Will because the Will must carry it and
     // is composed first; a Will is read only at CONNECT, so it cannot be
@@ -445,9 +495,15 @@ mod tests {
     #[test]
     fn the_shipped_config_loads_and_names_the_python_topics() {
         let s = Settings::from_ini(CONFIG_INI).expect("config.ini carries every key");
+        let t = s.probe_topics("APK-Shop").unwrap();
+        let base = "APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop";
+        assert_eq!(t.telemetry, format!("{base}/telemetry"));
+        assert_eq!(t.status, format!("{base}/status"));
+        assert_eq!(t.control, format!("{base}/control"));
+        // The same addresses the contract's own builders mint.
         assert_eq!(
-            s.probe_topic("APK-Shop"),
-            "APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop"
+            t.telemetry,
+            topics::baremetal_stream("MonitorProbes", &["LinuxDesktop", "APK-Shop"], "telemetry").unwrap()
         );
         assert_eq!(s.interval, Duration::from_secs(5));
         assert_eq!(s.filters.metrics.len(), telemetry::SECTIONS.len());
@@ -457,14 +513,27 @@ mod tests {
     #[test]
     fn a_missing_key_is_named_not_defaulted() {
         let err = Settings::from_ini("[desktop_monitor]\ninterval = 5\n").unwrap_err();
-        assert!(err.contains("topic_base"), "{err}");
+        assert!(err.contains("probe_path"), "{err}");
     }
 
     #[test]
     fn an_overlay_key_wins_and_the_rest_survive() {
         let s = Settings::from_ini(&format!("{CONFIG_INI}\n[desktop_monitor]\ninterval = 12\n")).unwrap();
         assert_eq!(s.interval, Duration::from_secs(12));
-        assert_eq!(s.topic_base, "APK.audio/System/BareMetal");
+        assert_eq!(s.probe_path, "MonitorProbes/LinuxDesktop");
+    }
+
+    #[test]
+    fn a_probe_path_the_grammar_refuses_is_a_config_error() {
+        // Not a declared BareMetal target.
+        let text = CONFIG_INI.replace("probe_path = MonitorProbes/LinuxDesktop", "probe_path = Probes/LinuxDesktop");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("probe_path"));
+        // A segment with a space in it.
+        let text = CONFIG_INI.replace("probe_path = MonitorProbes/LinuxDesktop", "probe_path = MonitorProbes/Linux Desktop");
+        assert!(Settings::from_ini(&text).is_err());
+        // An empty host has no address.
+        let s = Settings::from_ini(CONFIG_INI).unwrap();
+        assert!(s.probe_topics("").is_err());
     }
 
     #[test]
