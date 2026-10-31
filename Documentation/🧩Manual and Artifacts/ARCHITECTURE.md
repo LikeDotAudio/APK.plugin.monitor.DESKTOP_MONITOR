@@ -6,7 +6,7 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 ## Using it
 
-1. Declare the `desktop` role on a workstation node and bring the plugins up (DockTor `K8:runner.py up`), or alone: `COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d`.
+1. Declare the `desktop` role on a workstation node and bring the plugins up (DockTor `K8.runner.py up`), or alone: `COMPOSE_PROFILES=desktop docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.DESKTOP_MONITOR/Docker/docker-compose.yml' up -d`.
 2. Read `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/<host>/telemetry` (every `interval` s) and `…/<host>/status` (retained).
 3. Steer it on `…/<host>/control`: `{"command":"refresh"}`, `"ping"`, or `{"command":"set_interval","value":n}` (never below `min_interval`).
 
