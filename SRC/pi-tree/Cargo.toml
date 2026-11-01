@@ -1,6 +1,6 @@
 [package]
 name = "apkaudio-desktop-monitor-pi-tree"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2021"
 description = "The DATA.PI manifests PLUGIN.DESKTOP_MONITOR publishes (IDENTITY, HOST, TIME, NETWORK), compiled in and read by apkaudio-ocabin."
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "apkaudio-desktop-monitor"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 # Reads /proc and /sys directly — no psutil-alike crate. libc for the four
 # calls with no text file behind them: statvfs, getifaddrs, uname, localtime_r
