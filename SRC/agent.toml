@@ -1,0 +1,36 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into apk-desktop-monitor by
+# `manifest = "agent.toml"` in src/bin/apk-desktop-monitor.rs
+# (apkaudio_contracts::embedded_manifest!, ROAD-3478). Not read at run time:
+# the image carries the binary, not this file.
+
+[agent]
+name = "desktop_monitor"
+kind = "service"
+title = "Desktop host monitor"
+status = "live"
+summary = "Samples this host's CPU, memory, swap, storage, network and processes from /proc and /sys and publishes them as a BareMetal probe, with the PI tree beside it."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8198 (host networking, so this
+# is the node's loopback and NODE.BareMetal's supervisor reads it). The input
+# is the host itself, so a PACKET is one telemetry sample whose /proc/stat read
+# answered — at least one CPU line parsed (telemetry.rs Sampler::sample). A
+# sample of an unreadable /proc and every publish are not counted. `running`
+# until the first, `serving` after; `failed` when config.ini's
+# [desktop_monitor] does not load or the hostname is not a topic address
+# (lib.rs run_agent). APK_TELEMETRY_PORT moves it; 0 turns it off.
+port = 8198
+
+[config]
+# Every key of config.ini's [desktop_monitor] that code reads: `raise` by
+# apk-plugin-runner (module_raise); the other twelve by lib.rs
+# Settings::from_ini, which refuses to load with any of them missing. A key
+# added there and not here is counted in `unread_config_keys`.
+reads = [
+    "raise",
+    "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
+    "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
+]

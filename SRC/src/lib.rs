@@ -310,6 +310,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(s) => s,
         Err(why) => {
             eprintln!("🛑 [desktop_monitor] config: {why}");
+            apk_plugin_runner::loopback::fatal(format!("config: {why}"));
             return;
         }
     };
@@ -322,6 +323,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 // An empty or unaddressable kernel hostname: there is no topic
                 // this host could be reported under, so say so and stop.
                 eprintln!("🛑 [desktop_monitor] hostname {hostname:?} is not a topic address: {why}");
+                apk_plugin_runner::loopback::fatal(format!("hostname {hostname:?} is not a topic address: {why}"));
                 return;
             }
         };
@@ -396,7 +398,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     let publish = |sampler: &mut telemetry::Sampler| {
         let doc = sampler.sample();
         let body = serde_json::to_string_pretty(&doc).unwrap_or_default();
-        let _ = client.try_publish(&telemetry_topic, settings.qos, false, body);
+        apk_plugin_runner::loopback::published(client.try_publish(&telemetry_topic, settings.qos, false, body).is_ok());
         println!(
             "📊 [{}] Telemetry published to '{telemetry_topic}' (CPU: {}%, RAM: {}%)",
             host::local_clock(),
@@ -424,7 +426,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut next_pi = Instant::now();
     let publish_pi = |pi_sampler: &mut pi::PiSampler| {
         for (topic, payload) in pi_sampler.documents(&pi_served) {
-            let _ = client.try_publish(&topic, settings.qos, true, payload);
+            apk_plugin_runner::loopback::published(client.try_publish(&topic, settings.qos, true, payload).is_ok());
         }
     };
 
@@ -460,7 +462,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                     Some(&host::local_iso_now()),
                     None,
                 );
-                let _ = client.try_publish(&status_topic, settings.qos, true, online.to_string());
+                apk_plugin_runner::loopback::published(client.try_publish(&status_topic, settings.qos, true, online.to_string()).is_ok());
                 let _ = client.try_subscribe(&control_topic, settings.qos);
                 // A fresh session restates the retained PI tables at once.
                 next_pi = Instant::now();
@@ -510,7 +512,7 @@ impl Goodbye {
             Some(&host::local_iso_now()),
             Some("graceful_shutdown"),
         );
-        let _ = self.client.try_publish(&self.status_topic, self.qos, true, goodbye.to_string());
+        apk_plugin_runner::loopback::published(self.client.try_publish(&self.status_topic, self.qos, true, goodbye.to_string()).is_ok());
         // Requests leave in order, so the goodbye is on the wire before the
         // DISCONNECT that follows it — which is also what stops the broker
         // firing the Will. Waiting for that DISCONNECT is waiting for the goodbye.
@@ -524,6 +526,18 @@ impl Goodbye {
 
 #[cfg(test)]
 mod tests {
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists every key of config.ini's [desktop_monitor] as read (ROAD-3478).
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "desktop_monitor");
+        assert_eq!(manifest.telemetry_port, 8198);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["desktop_monitor"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(manifest.unread_config_keys(keys), Some(0), "a [desktop_monitor] key nothing reads");
+    }
+
     use super::*;
 
     #[test]

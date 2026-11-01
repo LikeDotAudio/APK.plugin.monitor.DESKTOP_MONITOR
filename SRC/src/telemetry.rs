@@ -81,6 +81,12 @@ impl Sampler {
         self.last_time = now;
 
         let stat = host::stat();
+        // WHAT IS WATCHED, counted for the loopback telemetry (ROAD-3478): the
+        // host itself. One sample whose /proc/stat read answered (any CPU line
+        // parsed) is one packet; a sample of an unreadable /proc is not.
+        if !stat.cores.is_empty() {
+            apk_plugin_runner::loopback::packet_received();
+        }
         let net = host::net_totals(&self.filters.exclude_interfaces);
         let disk = host::disk_totals();
 
