@@ -11,7 +11,7 @@ publish = false
 # DATA.PI tree). The one reader is DATA.ESP32's apkaudio-ocabin, by release tag;
 # in the monorepo the engine workspace's [patch] resolves it to the checkout.
 [dependencies]
-apkaudio-ocabin = { git = "https://github.com/LikeDotAudio/APK.plugin.modules.ESP32", tag = "esp32-v2.0.0" }
+apkaudio-ocabin = { git = "https://github.com/LikeDotAudio/APK.plugin.modules.ESP32", tag = "esp32-v2.1.0" }
 
 [build-dependencies]
-apkaudio-ocabin = { git = "https://github.com/LikeDotAudio/APK.plugin.modules.ESP32", tag = "esp32-v2.0.0", default-features = false }
+apkaudio-ocabin = { git = "https://github.com/LikeDotAudio/APK.plugin.modules.ESP32", tag = "esp32-v2.1.0", default-features = false }
