@@ -67,9 +67,13 @@ The telemetry document keeps the Python probe's keys (`cpu.load_avg.15m`, `memor
 ### The PI/{host} tree (DATA.PI)
 
 The first publisher of DATA.PI's `APK.audio/System/BareMetal/PI/{host}` tree, in
-the four domains that hold on any Linux host. Seven modules, each a RETAINED
-`BareMetalTelemetry` row table (`[{node, key, value, unit?, last_seen}]`) every
-`pi_interval_s` (30; 0 = off), `{host}` = the hostname:
+the four domains that hold on any Linux host. Seven modules, sampled every
+`interval`, each a RETAINED `BareMetalTelemetry` row table (`[{node, key, value,
+unit?, last_seen}]`), `{host}` = the hostname. A table is looked at every
+`pi_interval_s` (30; 0 = the whole tree off) and published ONLY when one of its
+values moved beyond the noise rule (`noise_relative`, `noise_absolute`; the
+`clock_keys` never count) — or when it has not been said for `restate_s` (240,
+inside the readers' five-minute trust window):
 
 | Topic under `PI/{host}/` | Rows |
 |---|---|
@@ -81,6 +85,21 @@ the four domains that hold on any Linux host. Seven modules, each a RETAINED
 | `network/bandwidth_monitor` | `<if>.rx` / `.tx` (B/s) |
 | `network/dns_resolver` | `nameserver.N`, `search.N` |
 
+**`PI/{host}/timeline`** — "status of time is more valuable than status now"
+(owner, 2026-11-06). RETAINED, the contract's `BareMetalTimeline`
+(`contracts/src/baremetal-timeline.ts`): ONE post every `post_every_s` (30)
+holding the last `window_s` (60) of all seven tables — the first sample of the
+window as `baseline[table][key] = {value, unit?}`, then `deltas: [{t, table, key,
+value}]` only where a value changed beyond the noise rule. Consecutive posts
+overlap by 30 s, so a reader that misses one loses nothing. `src/timeline.rs`.
+
+THE SESSION never takes a packet over `max_packet_bytes` (1 MiB) and nothing is
+handed to it while it is down. rumqttc's default ceiling is 10 KiB, and an
+over-size publish kills the session instead of failing; with 78 interfaces the
+interfaces table was ~37 KB, and every reconnect replayed rumqttc's queue —
+the 2026-11-06 storm: 224 000 reconnects, ~10 stale tables/s on `PI/APK-Shop/#`
+and 6.4 GB RSS of queued requests.
+
 Only topics the reader accepts are published: each is minted by the contract and
 bound by `apkaudio-ocabin` (DATA.ESP32, tag `esp32-v0.2.0`) to its manifest in
 `SRC/pi-tree/` — DATA.PI's PI.json + IDENTITY/HOST/TIME/NETWORK, vendored by
@@ -91,7 +110,9 @@ manifest must name this plugin in `implemented_by` (`src/pi.rs`, `served`).
 
 Everything is in `SRC/config.ini` under `[desktop_monitor]` — `name`,
 `interval`, `min_interval`, `probe_kind`,
-`keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, `pi_interval_s`, which sections to publish
+`keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, `pi_interval_s`, `restate_s`,
+`window_s`, `post_every_s`, `noise_relative`, `noise_absolute`, `clock_keys`,
+`max_packet_bytes`, which sections to publish
 (`metrics`: `os, cpu, memory, swap, storage, network, processes`), which
 filesystem types to size (`filesystems`), which interfaces to leave out
 (`exclude_interfaces`, exact names or `prefix*`). The code has no defaults: a

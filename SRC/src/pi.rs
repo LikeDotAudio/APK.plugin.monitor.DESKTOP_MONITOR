@@ -233,13 +233,25 @@ impl PiSampler {
         }
     }
 
+    /// One read of every served module: `(table, topic, rows)`, where `table`
+    /// is the module path (`network/bandwidth_monitor`) — the timeline's name
+    /// for the leaf.
+    pub fn sample(&mut self, served: &[(&'static [&'static str], String)]) -> Vec<(String, String, Vec<Row>)> {
+        served.iter().map(|(path, topic)| (path.join("/"), topic.clone(), self.rows(path))).collect()
+    }
+
+    /// The node every row names.
+    pub fn node(&self) -> &str {
+        &self.who.hostname
+    }
+
     /// One retained table per served topic: `(topic, payload)`.
     pub fn documents(&mut self, served: &[(&'static [&'static str], String)]) -> Vec<(String, String)> {
         let stamp = host::utc_iso_now();
         let node = self.who.hostname.clone();
-        served
-            .iter()
-            .map(|(path, topic)| (topic.clone(), table(&node, &stamp, &self.rows(path)).to_string()))
+        self.sample(served)
+            .into_iter()
+            .map(|(_, topic, rows)| (topic, table(&node, &stamp, &rows).to_string()))
             .collect()
     }
 }
@@ -300,6 +312,28 @@ mod tests {
         assert!(by("/device_manifest").contains("\"key\":\"hostname\""));
         assert!(by("/time").contains("\"key\":\"utc\""));
         assert!(by("/host").contains("\"key\":\"load.1m\""));
+    }
+
+    /// Two live samples of this host make a timeline the contract reads,
+    /// carrying every served table in its baseline.
+    #[test]
+    fn a_live_timeline_is_the_contracts_shape() {
+        use crate::timeline::{Noise, Sample, Timeline, readings};
+        use apkaudio_contracts::r#gen::bare_metal_timeline::BareMetalTimeline;
+        use std::time::{Duration, SystemTime};
+        let (ok, _) = served("bench");
+        let mut s = PiSampler::new(Identity::named("bench"), "Linux Desktop Monitor", vec![], vec![]);
+        let mut t = Timeline::new(Duration::from_secs(60));
+        for i in 0..2 {
+            let tables = s.sample(&ok).into_iter().map(|(table, _, rows)| (table, readings(&rows))).collect();
+            t.push(Sample { at: SystemTime::now() + Duration::from_secs(i * 5), tables });
+        }
+        let noise = Noise { relative: 0.05, absolute: 0.01, clocks: vec!["time/utc".into()] };
+        let post = t.post(s.node(), Duration::from_secs(5), Duration::from_secs(30), &noise).unwrap();
+        let typed: BareMetalTimeline = serde_json::from_value(post.clone()).unwrap_or_else(|e| panic!("{e}: {post}"));
+        assert_eq!(typed.baseline.len(), SERVED.len());
+        assert!(post["baseline"]["host"]["load.1m"].is_object());
+        assert!(post["deltas"].as_array().unwrap().iter().all(|d| d["key"] != "utc"), "a clock is never a delta");
     }
 
     #[test]

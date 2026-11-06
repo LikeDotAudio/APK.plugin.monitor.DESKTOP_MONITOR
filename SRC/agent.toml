@@ -26,11 +26,13 @@ port = 8198
 
 [config]
 # Every key of config.ini's [desktop_monitor] that code reads: `raise` by
-# apk-plugin-runner (module_raise); the other twelve by lib.rs
+# apk-plugin-runner (module_raise); the other nineteen by lib.rs
 # Settings::from_ini, which refuses to load with any of them missing. A key
 # added there and not here is counted in `unread_config_keys`.
 reads = [
     "raise",
     "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
     "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
+    "restate_s", "window_s", "post_every_s", "noise_relative", "noise_absolute", "clock_keys",
+    "max_packet_bytes",
 ]

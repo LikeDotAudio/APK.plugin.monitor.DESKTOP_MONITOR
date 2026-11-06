@@ -485,6 +485,28 @@ pub fn utc_iso_now() -> String {
     )
 }
 
+/// `t` as UTC ISO-8601 with milliseconds — the timeline's stamps, where two
+/// samples a second apart must still sort.
+pub fn utc_iso_at(t: std::time::SystemTime) -> String {
+    let since = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let secs = since.as_secs() as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: gmtime_r writes into our own struct and keeps no pointer.
+    if unsafe { libc::gmtime_r(&secs, &mut tm) }.is_null() {
+        return String::new();
+    }
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec,
+        since.subsec_millis()
+    )
+}
+
 /// Seconds since boot, from `/proc/uptime`.
 pub fn uptime_s() -> Option<f64> {
     read("/proc/uptime")?.split_whitespace().next()?.parse().ok()

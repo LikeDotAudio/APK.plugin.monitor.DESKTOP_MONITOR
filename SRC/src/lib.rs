@@ -56,6 +56,7 @@ pub mod pi;
 pub mod procfs;
 pub mod self_test;
 pub mod telemetry;
+pub mod timeline;
 
 use apkaudio_contracts::topics::{self, TopicError};
 use apk_plugin_runner::session::Session;
@@ -63,7 +64,7 @@ use identity::Identity;
 use rumqttc::{Client, Event, LastWill, Outgoing, Packet, QoS};
 use serde_json::{json, Value};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// This crate's `config.ini`, baked in — the image holds binaries, not source
 /// trees. `APK_PLUGIN_CONFIG` overlays a file on it, as the runner does for
@@ -104,8 +105,20 @@ pub struct Settings {
     /// How long a shutdown waits for the goodbye to reach the broker.
     pub shutdown_grace: Duration,
     pub filters: telemetry::Filters,
-    /// How often the PI/{host} tables are restated; `None` = off (`pi_interval_s = 0`).
+    /// How often the PI/{host} tables are looked at for a restatement; `None`
+    /// = the PI tree (tables and timeline) off (`pi_interval_s = 0`).
     pub pi_interval: Option<Duration>,
+    /// How much history one timeline post holds.
+    pub window: Duration,
+    /// How often a timeline post is made.
+    pub post_every: Duration,
+    /// Longest an unchanged retained table goes unrestated.
+    pub restate: Duration,
+    /// What counts as a change, for the timeline and the retained tables.
+    pub noise: timeline::Noise,
+    /// This session's MQTT packet ceiling, both directions. rumqttc's own is
+    /// 10 KiB and an over-size publish does not fail — it kills the session.
+    pub max_packet: usize,
 }
 
 impl Settings {
@@ -128,6 +141,8 @@ impl Settings {
         let raw = [
             "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
             "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
+            "window_s", "post_every_s", "restate_s", "noise_relative", "noise_absolute", "clock_keys",
+            "max_packet_bytes",
         ]
         .map(|k| (k, get(k)));
         if !missing.is_empty() {
@@ -154,6 +169,32 @@ impl Settings {
         // The probe address is validated HERE, by the contract, with a stand-in
         // host: a probe_path the grammar refuses is a config error named at
         // load, not a malformed topic found by a subscriber.
+        let fraction = |k: &str| -> Result<f64, String> {
+            v(k).trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|f| f.is_finite() && *f >= 0.0)
+                .ok_or_else(|| format!("{k} = {:?} is not a number ≥ 0", v(k)))
+        };
+        let window = secs("window_s")?;
+        let post_every = secs("post_every_s")?;
+        if post_every > window {
+            return Err(format!(
+                "post_every_s = {} is longer than window_s = {}: posts would leave gaps",
+                v("post_every_s"),
+                v("window_s")
+            ));
+        }
+        let clocks = list(v("clock_keys"));
+        if let Some(bad) = clocks.iter().find(|c| !c.contains('/')) {
+            return Err(format!("clock_keys names {bad:?}; each is table/key (time/utc)"));
+        }
+        let max_packet = v("max_packet_bytes")
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|b| *b >= 10 * 1024)
+            .ok_or_else(|| format!("max_packet_bytes = {:?} is not a byte count ≥ 10240", v("max_packet_bytes")))?;
         let probe_kind = v("probe_kind").trim().to_string();
         ProbeTopics::build(&probe_kind, "host")
             .map_err(|e| format!("probe_kind = {probe_kind:?} is not a BareMetal address: {e}"))?;
@@ -170,6 +211,15 @@ impl Settings {
                 "0" => None,
                 _ => Some(secs("pi_interval_s")?),
             },
+            window,
+            post_every,
+            restate: secs("restate_s")?,
+            noise: timeline::Noise {
+                relative: fraction("noise_relative")?,
+                absolute: fraction("noise_absolute")?,
+                clocks,
+            },
+            max_packet,
             filters: telemetry::Filters {
                 metrics,
                 filesystems: list(v("filesystems")),
@@ -300,6 +350,12 @@ pub fn parse_command(payload: &[u8], current: Duration) -> Result<Command, Strin
 /// What reaches the sampling loop from the other threads.
 enum Wake {
     Connected,
+    /// The session dropped. Nothing is handed to the client until the next
+    /// `Connected`: rumqttc queues every request it cannot send and replays
+    /// the queue on reconnect, so publishing into a dead session is how a
+    /// reconnect loop became 6.4 GB of queued tables replayed on the bus
+    /// (2026-11-06).
+    Lost,
     Control(Vec<u8>),
 }
 
@@ -339,6 +395,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut options = Session::new(self_test::MODULE, "probe")
         .to(mqtt_host, mqtt_port)
         .keep_alive(settings.keep_alive)
+        .max_packet(settings.max_packet)
         .options();
     options.set_last_will(LastWill::new(&status_topic, will.to_string(), settings.qos, true));
     let (client, mut connection) = Client::new(options, 64);
@@ -351,7 +408,15 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         let control_topic = control_topic.clone();
         std::thread::spawn(move || {
             let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
+            let mut up = false;
             for event in connection.iter() {
+                if let (Err(why), true) = (&event, up) {
+                    up = false;
+                    eprintln!("⚠️  [desktop_monitor] broker session lost: {why}");
+                    if wake_tx.send(Wake::Lost).is_err() {
+                        return;
+                    }
+                }
                 let Some(event) = apkaudio_contracts::broker_backoff::step(
                     "desktop_monitor",
                     &mut backoff,
@@ -361,7 +426,10 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                     continue;
                 };
                 let message = match event {
-                    Event::Incoming(Packet::ConnAck(_)) => Wake::Connected,
+                    Event::Incoming(Packet::ConnAck(_)) => {
+                        up = true;
+                        Wake::Connected
+                    }
                     Event::Incoming(Packet::Publish(p)) if p.topic == control_topic => Wake::Control(p.payload.to_vec()),
                     Event::Outgoing(Outgoing::Disconnect) => {
                         let _ = flushed_tx.send(());
@@ -392,19 +460,37 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         apk_plugin_runner::at_stop("desktop_monitor:goodbye", move || goodbye.say(&flushed));
     }
 
+    // EVERY PUBLISH GOES THROUGH HERE: only into a live session, and never a
+    // packet over the session's ceiling (which would kill the session, and a
+    // killed session replays its queue — the 2026-11-06 storm).
+    let max_packet = settings.max_packet;
+    let send = |online: bool, topic: &str, retain: bool, payload: String| -> bool {
+        if !online {
+            return false;
+        }
+        // Fixed header (5) + topic length (2) + topic + packet id (2).
+        let size = payload.len() + topic.len() + 9;
+        if size > max_packet {
+            eprintln!("⚠️  [desktop_monitor] {topic}: {size} B is over max_packet_bytes = {max_packet}; not sent");
+            return apk_plugin_runner::loopback::published(false);
+        }
+        apk_plugin_runner::loopback::published(client.try_publish(topic, settings.qos, retain, payload).is_ok())
+    };
+
     let mut sampler = telemetry::Sampler::new(who.clone(), settings.filters.clone());
     let mut interval = settings.interval;
     let mut next_due = Instant::now();
-    let publish = |sampler: &mut telemetry::Sampler| {
+    let mut online = false;
+    let publish = |sampler: &mut telemetry::Sampler, online: bool| {
         let doc = sampler.sample();
-        let body = serde_json::to_string_pretty(&doc).unwrap_or_default();
-        apk_plugin_runner::loopback::published(client.try_publish(&telemetry_topic, settings.qos, false, body).is_ok());
-        println!(
-            "📊 [{}] Telemetry published to '{telemetry_topic}' (CPU: {}%, RAM: {}%)",
-            host::local_clock(),
-            doc.pointer("/cpu/overall_percent").unwrap_or(&Value::Null),
-            doc.pointer("/memory/percent").unwrap_or(&Value::Null),
-        );
+        if send(online, &telemetry_topic, false, doc.to_string()) {
+            println!(
+                "📊 [{}] Telemetry published to '{telemetry_topic}' (CPU: {}%, RAM: {}%)",
+                host::local_clock(),
+                doc.pointer("/cpu/overall_percent").unwrap_or(&Value::Null),
+                doc.pointer("/memory/percent").unwrap_or(&Value::Null),
+            );
+        }
     };
     println!("🔄 [desktop_monitor] reporting every {}s", interval.as_secs_f64());
 
@@ -417,30 +503,53 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     for why in &pi_refused {
         eprintln!("⚠️  [desktop_monitor] PI tree: not published — {why}");
     }
+    let pi_every = settings.pi_interval.filter(|_| !pi_served.is_empty());
+    // THE TIMELINE (src/timeline.rs): every sample of those tables, as deltas,
+    // one retained post every post_every_s holding the last window_s.
+    let timeline_topic = match pi_every {
+        Some(_) => match topics::baremetal("PI", &[hostname.as_str(), apkaudio_contracts::baremetal_telemetry::TIMELINE_LEAF]) {
+            Ok(t) => Some(t),
+            Err(why) => {
+                eprintln!("⚠️  [desktop_monitor] PI tree: no timeline — {why}");
+                None
+            }
+        },
+        None => None,
+    };
     let mut pi_sampler = pi::PiSampler::new(
         who.clone(),
         &settings.name,
         settings.filters.exclude_interfaces.clone(),
         settings.filters.filesystems.clone(),
     );
-    let mut next_pi = Instant::now();
-    let publish_pi = |pi_sampler: &mut pi::PiSampler| {
-        for (topic, payload) in pi_sampler.documents(&pi_served) {
-            apk_plugin_runner::loopback::published(client.try_publish(&topic, settings.qos, true, payload).is_ok());
-        }
-    };
+    let mut history = timeline::Timeline::new(settings.window);
+    let mut retained = timeline::Retained::default();
+    let mut latest: Vec<(String, String, Vec<pi::Row>)> = vec![];
+    let mut latest_at = SystemTime::now();
+    let mut next_pi = Instant::now() + pi_every.unwrap_or(settings.tick);
+    let mut next_post = Instant::now() + settings.post_every;
+    if let Some(t) = &timeline_topic {
+        println!(
+            "🕰️ [desktop_monitor] timeline → {t}: the last {}s every {}s; a table is restated on change, or every {}s",
+            settings.window.as_secs_f64(),
+            settings.post_every.as_secs_f64(),
+            settings.restate.as_secs_f64(),
+        );
+    }
 
     loop {
         apk_plugin_runner::tick();
         let now = Instant::now();
-        if let Some(every) = settings.pi_interval.filter(|_| !pi_served.is_empty()) {
-            if now >= next_pi {
-                publish_pi(&mut pi_sampler);
-                next_pi = now + every;
-            }
-        }
         if now >= next_due {
-            publish(&mut sampler);
+            publish(&mut sampler, online);
+            if pi_every.is_some() {
+                latest_at = SystemTime::now();
+                latest = pi_sampler.sample(&pi_served);
+                history.push(timeline::Sample {
+                    at: latest_at,
+                    tables: latest.iter().map(|(table, _, rows)| (table.clone(), timeline::readings(rows))).collect(),
+                });
+            }
             // From when it was due, not from now, so a slow sample does not
             // drift the schedule; a missed slot is skipped, never replayed.
             next_due += interval;
@@ -448,13 +557,43 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 next_due = now + interval;
             }
         }
+        if let Some(every) = pi_every {
+            if now >= next_pi {
+                // A table goes out only when it moved beyond noise, or has not
+                // been said for restate_s — never the same table every 30 s.
+                if online {
+                    let stamp = host::utc_iso_at(latest_at);
+                    for (table, topic, rows) in &latest {
+                        let readings = timeline::readings(rows);
+                        if retained.due(table, &readings, latest_at, settings.restate, &settings.noise)
+                            && send(online, topic, true, pi::table(pi_sampler.node(), &stamp, rows).to_string())
+                        {
+                            retained.sent(table, readings, latest_at);
+                        }
+                    }
+                }
+                next_pi = now + every;
+            }
+            if now >= next_post {
+                if let (Some(topic), Some(post)) = (
+                    &timeline_topic,
+                    history.post(pi_sampler.node(), interval, settings.post_every, &settings.noise),
+                ) {
+                    send(online, topic, true, post.to_string());
+                }
+                next_post = now + settings.post_every;
+            }
+        }
         let mut wait = next_due.saturating_duration_since(Instant::now()).min(settings.tick);
-        if settings.pi_interval.is_some() && !pi_served.is_empty() {
-            wait = wait.min(next_pi.saturating_duration_since(Instant::now()));
+        if pi_every.is_some() {
+            wait = wait
+                .min(next_pi.saturating_duration_since(Instant::now()))
+                .min(next_post.saturating_duration_since(Instant::now()));
         }
         match wake.recv_timeout(wait) {
             Ok(Wake::Connected) => {
-                let online = status_payload(
+                online = true;
+                let online_doc = status_payload(
                     "online",
                     &who,
                     &settings.name,
@@ -462,14 +601,18 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                     Some(&host::local_iso_now()),
                     None,
                 );
-                apk_plugin_runner::loopback::published(client.try_publish(&status_topic, settings.qos, true, online.to_string()).is_ok());
+                send(online, &status_topic, true, online_doc.to_string());
                 let _ = client.try_subscribe(&control_topic, settings.qos);
-                // A fresh session restates the retained PI tables at once.
+                // A fresh session restates every retained PI table, and posts
+                // the timeline, at once.
+                retained.forget();
                 next_pi = Instant::now();
+                next_post = Instant::now();
                 println!("⚡ [desktop_monitor] connected; status → {status_topic}, control ← {control_topic}");
             }
+            Ok(Wake::Lost) => online = false,
             Ok(Wake::Control(payload)) => match parse_command(&payload, interval) {
-                Ok(Command::Refresh) => publish(&mut sampler),
+                Ok(Command::Refresh) => publish(&mut sampler, online),
                 Ok(Command::SetInterval(seconds)) => {
                     let floor = settings.min_interval.as_secs_f64();
                     interval = Duration::from_secs_f64((seconds as f64).max(floor));
@@ -556,6 +699,25 @@ mod tests {
         assert_eq!(s.interval, Duration::from_secs(5));
         assert_eq!(s.filters.metrics.len(), telemetry::SECTIONS.len());
         assert!(s.tick < Duration::from_secs(120), "the tick must beat the runner's stall window");
+    }
+
+    #[test]
+    fn the_shipped_config_posts_a_minute_every_half_minute_and_lifts_the_packet_ceiling() {
+        let s = Settings::from_ini(CONFIG_INI).unwrap();
+        assert_eq!((s.window, s.post_every), (Duration::from_secs(60), Duration::from_secs(30)));
+        assert!(s.restate < Duration::from_secs(300), "inside the readers' five-minute trust window");
+        assert!(s.noise.is_clock("time", "utc"));
+        assert!(s.max_packet > 10 * 1024, "rumqttc's 10 KiB is what killed the session");
+    }
+
+    #[test]
+    fn a_post_less_often_than_its_window_is_refused() {
+        let text = CONFIG_INI.replace("post_every_s = 30", "post_every_s = 90");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("post_every_s"));
+        let text = CONFIG_INI.replace("clock_keys = time/utc", "clock_keys = utc");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("clock_keys"));
+        let text = CONFIG_INI.replace("max_packet_bytes = 1048576", "max_packet_bytes = 100");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("max_packet_bytes"));
     }
 
     #[test]
