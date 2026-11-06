@@ -32,14 +32,25 @@ pub struct Noise {
     /// `table/key`s that advance with the clock (`time/utc`, `host/uptime`):
     /// never a change, never a delta — the baseline and `t` already say them.
     pub clocks: Vec<String>,
+    /// `(unit, relative, absolute)` overriding the two above for readings in
+    /// that unit — a byte rate (`B/s`) jitters far more than a percentage.
+    pub by_unit: Vec<(String, f64, f64)>,
 }
 
 impl Noise {
-    /// Whether `a` → `b` is a change worth writing down.
+    /// Whether `a` → `b` is a change worth writing down, for a reading with no unit rule.
     pub fn changed(&self, a: &Value, b: &Value) -> bool {
+        self.changed_in(a, b, None)
+    }
+
+    /// Whether `a` → `b`, read in `unit`, is a change worth writing down.
+    pub fn changed_in(&self, a: &Value, b: &Value, unit: Option<&str>) -> bool {
+        let (relative, absolute) = unit
+            .and_then(|u| self.by_unit.iter().find(|(name, _, _)| name == u))
+            .map_or((self.relative, self.absolute), |(_, r, a)| (*r, *a));
         match (a.as_f64(), b.as_f64()) {
             (Some(x), Some(y)) if a.is_number() && b.is_number() => {
-                (x - y).abs() > self.absolute.max(self.relative * x.abs().max(y.abs()))
+                (x - y).abs() > absolute.max(relative * x.abs().max(y.abs()))
             }
             _ => a != b,
         }
@@ -135,7 +146,7 @@ impl Timeline {
                         continue;
                     }
                     match held.get(&(table.as_str(), key.as_str())) {
-                        Some(before) if !noise.changed(before, value) => continue,
+                        Some(before) if !noise.changed_in(before, value, *unit) => continue,
                         Some(_) => deltas.push(json!({"t": t, "table": table, "key": key, "value": value})),
                         None => {
                             let mut d = json!({"t": t, "table": table, "key": key, "value": value});
@@ -202,8 +213,8 @@ impl Retained {
         if before.len() != now.len() || before.keys().zip(now.keys()).any(|(a, b)| a != b) {
             return true;
         }
-        now.iter().any(|(key, (value, _))| {
-            !noise.is_clock(table, key) && before.get(key).is_some_and(|(was, _)| noise.changed(was, value))
+        now.iter().any(|(key, (value, unit))| {
+            !noise.is_clock(table, key) && before.get(key).is_some_and(|(was, _)| noise.changed_in(was, value, *unit))
         })
     }
 
@@ -218,7 +229,12 @@ mod tests {
     use apkaudio_contracts::r#gen::bare_metal_timeline::BareMetalTimeline;
 
     fn noise() -> Noise {
-        Noise { relative: 0.05, absolute: 0.01, clocks: vec!["time/utc".into(), "host/uptime".into()] }
+        Noise {
+            relative: 0.05,
+            absolute: 0.01,
+            clocks: vec!["time/utc".into(), "host/uptime".into()],
+            by_unit: vec![("B/s".into(), 0.5, 1024.0)],
+        }
     }
 
     fn at(s: u64) -> SystemTime {
@@ -241,6 +257,11 @@ mod tests {
         assert!(n.changed(&json!(1), &json!(null)));
         assert!(!n.changed(&json!(true), &json!(true)));
         assert!(n.is_clock("time", "utc") && !n.is_clock("time", "synchronised"));
+        // A byte rate has its own rule: 40 % or under 1 KiB/s is jitter.
+        assert!(!n.changed_in(&json!(1000.0), &json!(1400.0), Some("B/s")));
+        assert!(!n.changed_in(&json!(0.0), &json!(900.0), Some("B/s")));
+        assert!(n.changed_in(&json!(1000.0), &json!(5000.0), Some("B/s")));
+        assert!(n.changed_in(&json!(1000.0), &json!(1400.0), Some("%")), "another unit keeps the general rule");
     }
 
     #[test]

@@ -328,7 +328,7 @@ mod tests {
             let tables = s.sample(&ok).into_iter().map(|(table, _, rows)| (table, readings(&rows))).collect();
             t.push(Sample { at: SystemTime::now() + Duration::from_secs(i * 5), tables });
         }
-        let noise = Noise { relative: 0.05, absolute: 0.01, clocks: vec!["time/utc".into()] };
+        let noise = Noise { relative: 0.05, absolute: 0.01, clocks: vec!["time/utc".into()], by_unit: vec![] };
         let post = t.post(s.node(), Duration::from_secs(5), Duration::from_secs(30), &noise).unwrap();
         let typed: BareMetalTimeline = serde_json::from_value(post.clone()).unwrap_or_else(|e| panic!("{e}: {post}"));
         assert_eq!(typed.baseline.len(), SERVED.len());

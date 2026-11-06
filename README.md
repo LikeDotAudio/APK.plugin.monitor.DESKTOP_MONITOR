@@ -111,7 +111,7 @@ manifest must name this plugin in `implemented_by` (`src/pi.rs`, `served`).
 Everything is in `SRC/config.ini` under `[desktop_monitor]` — `name`,
 `interval`, `min_interval`, `probe_kind`,
 `keep_alive`, `qos`, `tick_s`, `shutdown_grace_s`, `pi_interval_s`, `restate_s`,
-`window_s`, `post_every_s`, `noise_relative`, `noise_absolute`, `clock_keys`,
+`window_s`, `post_every_s`, `noise_relative`, `noise_absolute`, `noise_by_unit`, `clock_keys`,
 `max_packet_bytes`, which sections to publish
 (`metrics`: `os, cpu, memory, swap, storage, network, processes`), which
 filesystem types to size (`filesystems`), which interfaces to leave out

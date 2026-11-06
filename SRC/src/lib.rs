@@ -141,7 +141,7 @@ impl Settings {
         let raw = [
             "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
             "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
-            "window_s", "post_every_s", "restate_s", "noise_relative", "noise_absolute", "clock_keys",
+            "window_s", "post_every_s", "restate_s", "noise_relative", "noise_absolute", "clock_keys", "noise_by_unit",
             "max_packet_bytes",
         ]
         .map(|k| (k, get(k)));
@@ -189,6 +189,17 @@ impl Settings {
         if let Some(bad) = clocks.iter().find(|c| !c.contains('/')) {
             return Err(format!("clock_keys names {bad:?}; each is table/key (time/utc)"));
         }
+        let mut by_unit = vec![];
+        for entry in list(v("noise_by_unit")) {
+            let parsed = entry.split_once(':').and_then(|(unit, rest)| {
+                let mut n = rest.split_whitespace().map(|x| x.parse::<f64>().ok().filter(|f| f.is_finite() && *f >= 0.0));
+                match (n.next().flatten(), n.next().flatten(), n.next()) {
+                    (Some(r), Some(a), None) if !unit.trim().is_empty() => Some((unit.trim().to_string(), r, a)),
+                    _ => None,
+                }
+            });
+            by_unit.push(parsed.ok_or_else(|| format!("noise_by_unit entry {entry:?} is not `unit: relative absolute`"))?);
+        }
         let max_packet = v("max_packet_bytes")
             .trim()
             .parse::<usize>()
@@ -218,6 +229,7 @@ impl Settings {
                 relative: fraction("noise_relative")?,
                 absolute: fraction("noise_absolute")?,
                 clocks,
+                by_unit,
             },
             max_packet,
             filters: telemetry::Filters {
@@ -707,6 +719,7 @@ mod tests {
         assert_eq!((s.window, s.post_every), (Duration::from_secs(60), Duration::from_secs(30)));
         assert!(s.restate < Duration::from_secs(300), "inside the readers' five-minute trust window");
         assert!(s.noise.is_clock("time", "utc"));
+        assert_eq!(s.noise.by_unit, [("B/s".to_string(), 0.5, 1024.0)]);
         assert!(s.max_packet > 10 * 1024, "rumqttc's 10 KiB is what killed the session");
     }
 
@@ -716,6 +729,8 @@ mod tests {
         assert!(Settings::from_ini(&text).unwrap_err().contains("post_every_s"));
         let text = CONFIG_INI.replace("clock_keys = time/utc", "clock_keys = utc");
         assert!(Settings::from_ini(&text).unwrap_err().contains("clock_keys"));
+        let text = CONFIG_INI.replace("noise_by_unit = B/s: 0.5 1024", "noise_by_unit = B/s 0.5");
+        assert!(Settings::from_ini(&text).unwrap_err().contains("noise_by_unit"));
         let text = CONFIG_INI.replace("max_packet_bytes = 1048576", "max_packet_bytes = 100");
         assert!(Settings::from_ini(&text).unwrap_err().contains("max_packet_bytes"));
     }
