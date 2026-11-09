@@ -8,4 +8,4 @@
 //! runner serves `GET /status` / `GET /telemetry` on 127.0.0.1:8198 — `running`
 //! until the first sample of a readable /proc/stat, `serving` after.
 
-apk_plugin_runner::main!(token = "desktop_monitor", lib = apkaudio_desktop_monitor, run = [run_agent], manifest = "agent.toml");
+apk_plugin_runner::main!(token = "desktop_monitor", lib = apkaudio_desktop_monitor, run = [run_agent, run_session_agent], panels = [sound, screen], manifest = "agent.toml");

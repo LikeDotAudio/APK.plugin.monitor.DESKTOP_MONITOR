@@ -13,6 +13,18 @@ Host telemetry — CPU, RAM, disks, network, temperatures, uptime — one contai
 
 **Wiki:** [Documentation/README.md](Documentation/README.md) — principles (with the code that keeps each), architecture, delivery.
 
+## This machine's sound cards and screens
+
+`src/session.rs` presents each sound card and screen as a device on the bus, with its own panel in
+Device Consoles: `…/Protocols/desktop_monitor/Device/{Sound|Screen}/{key}/{field}`, retained, and
+`…/Control/{Verb}` to change it (`Volume`, `Mute`, `Default`; `Higher`, `Lower`, `Keep`, `Back`).
+
+It launches nothing. It reads the desktop session through this container's read-only `/host`
+(`pulse/native`, `.X11-unix`, the session's Xauthority) using `pactl` and `xrandr --current` from the
+plugin image. With no session the devices say so. Every change is read back and `result` says old →
+new. A new resolution undoes itself after `screen_keep_s` unless someone presses KEEP. Volume never
+goes above 100%. A device's `usable` leaf, `{ok, label, why, at}`, is what the panel's haze reads.
+
 ## What runs
 
 `src/bin/apk-desktop-monitor.rs` is one line:

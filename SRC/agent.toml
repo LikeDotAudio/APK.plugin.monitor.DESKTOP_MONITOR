@@ -34,5 +34,5 @@ reads = [
     "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
     "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
     "restate_s", "window_s", "post_every_s", "noise_relative", "noise_absolute", "clock_keys", "noise_by_unit",
-    "max_packet_bytes",
+    "max_packet_bytes", "session_interval_s", "session_restate_s", "screen_keep_s", "panels_expire_after_s",
 ]

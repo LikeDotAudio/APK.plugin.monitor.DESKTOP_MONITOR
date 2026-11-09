@@ -1,0 +1,16 @@
+{
+  "_note": {
+    "_": "Keys beginning with _ are notes.",
+    "shape": "A card is Device/Sound/<key>/<field> and a screen is Device/Screen/<output>/<field>. See src/session.rs."
+  },
+  "sound": {
+    "tab": "9_Sound_Cards",
+    "tree": "7_Device_Consoles",
+    "device_path": "Sound/+"
+  },
+  "screen": {
+    "tab": "9_Screens",
+    "tree": "7_Device_Consoles",
+    "device_path": "Screen/+"
+  }
+}

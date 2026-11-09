@@ -1,0 +1,290 @@
+{
+  "Sound_Card": {
+    "type": "OcaBin",
+    "id": "50.100.21.1",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "${model} — ${name}",
+      "Fr": "${model} — ${name}",
+      "De": "${model} — ${name}",
+      "Es": "${model} — ${name}"
+    },
+    "blocks": {
+      "A_What": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "What this is",
+          "Fr": "What this is",
+          "De": "What this is",
+          "Es": "What this is",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "a_name": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Name",
+              "Fr": "Name",
+              "De": "Name",
+              "Es": "Name"
+            },
+            "value_default": "---",
+            "device_state": "name",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "b_kind": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Type",
+              "Fr": "Type",
+              "De": "Type",
+              "Es": "Type"
+            },
+            "value_default": "---",
+            "device_state": "kind",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "c_state": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Right now",
+              "Fr": "Right now",
+              "De": "Right now",
+              "Es": "Right now"
+            },
+            "value_default": "---",
+            "device_state": "state",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "d_feeds": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Plays through",
+              "Fr": "Plays through",
+              "De": "Plays through",
+              "Es": "Plays through"
+            },
+            "value_default": "---",
+            "device_state": "feeds",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "e_also": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Also connected",
+              "Fr": "Also connected",
+              "De": "Also connected",
+              "Es": "Also connected"
+            },
+            "value_default": "---",
+            "device_state": "also",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "f_default_output": {
+            "type": "_TextInput",
+            "label": {
+              "En": "This machine's sound",
+              "Fr": "This machine's sound",
+              "De": "This machine's sound",
+              "Es": "This machine's sound"
+            },
+            "value_default": "---",
+            "device_state": "default_output",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          }
+        }
+      },
+      "B_Level": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Level",
+          "Fr": "Level",
+          "De": "Level",
+          "Es": "Level",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "a_volume": {
+            "type": "_CustomFader",
+            "device_control": "Volume",
+            "komand_listen_topic": "${resource}/volume",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "VOLUME",
+                  "Fr": "VOLUME",
+                  "De": "VOLUME",
+                  "Es": "VOLUME"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "domain": {
+              "min": 0,
+              "max": 100
+            },
+            "reff_point": 50,
+            "ticks": [
+              0,
+              10,
+              20,
+              30,
+              40,
+              50,
+              60,
+              70,
+              80,
+              90,
+              100
+            ],
+            "cosmetics": {
+              "colors": {
+                "primary": "#1a1a1a"
+              }
+            },
+            "layout": {
+              "height": 220,
+              "weight_y": 1,
+              "sticky": "n",
+              "pady": 0
+            },
+            "geometry": {
+              "width": 150
+            },
+            "notes": "Opens at the level the system reports, and never above 100%."
+          },
+          "b_mute": {
+            "type": "_GuiButtonToggle",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Mute",
+            "komand_listen_topic": "${resource}/mute",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "MUTE",
+                  "Fr": "MUTE",
+                  "De": "MUTE",
+                  "Es": "MUTE"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "latching": true
+          },
+          "c_default": {
+            "type": "_HighVisButton",
+            "device_control": "Default",
+            "momentary": true,
+            "geometry": {
+              "width": 110,
+              "height": 36,
+              "corner_radius": 6
+            },
+            "cosmetics": {
+              "shape": "rect"
+            },
+            "style": {
+              "active": {
+                "text_color": "#3DDC4A",
+                "rim_color": "#FF9900",
+                "inner_bg_color": "#222222",
+                "glow_intensity": 8
+              },
+              "inactive": {
+                "text_color": "#999999",
+                "rim_color": "#555555",
+                "inner_bg_color": "#2a2a2a",
+                "glow_intensity": 0
+              }
+            },
+            "label_active": "PLAY HERE",
+            "label_inactive": "PLAY HERE"
+          },
+          "d_now": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Volume, read back",
+              "Fr": "Volume, read back",
+              "De": "Volume, read back",
+              "Es": "Volume, read back"
+            },
+            "value_default": "---",
+            "device_state": "volume",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "e_result": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Last change",
+              "Fr": "Last change",
+              "De": "Last change",
+              "Es": "Last change"
+            },
+            "value_default": "---",
+            "device_state": "result",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          }
+        }
+      }
+    }
+  }
+}

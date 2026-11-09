@@ -55,6 +55,8 @@ pub mod identity;
 pub mod pi;
 pub mod procfs;
 pub mod self_test;
+pub mod session;
+pub use session::run_session_agent;
 pub mod telemetry;
 pub mod timeline;
 
@@ -119,6 +121,12 @@ pub struct Settings {
     /// This session's MQTT packet ceiling, both directions. rumqttc's own is
     /// 10 KiB and an over-size publish does not fail — it kills the session.
     pub max_packet: usize,
+    /// How often the sound cards and screens are looked at (session.rs).
+    pub session_interval: Duration,
+    /// Longest a card or screen goes without restating that it is usable.
+    pub session_restate: Duration,
+    /// How long a new resolution waits for KEEP before it undoes itself.
+    pub screen_keep: Duration,
 }
 
 impl Settings {
@@ -142,7 +150,7 @@ impl Settings {
             "name", "interval", "min_interval", "probe_kind", "keep_alive", "qos",
             "tick_s", "shutdown_grace_s", "metrics", "filesystems", "exclude_interfaces", "pi_interval_s",
             "window_s", "post_every_s", "restate_s", "noise_relative", "noise_absolute", "clock_keys", "noise_by_unit",
-            "max_packet_bytes",
+            "max_packet_bytes", "session_interval_s", "session_restate_s", "screen_keep_s",
         ]
         .map(|k| (k, get(k)));
         if !missing.is_empty() {
@@ -232,6 +240,9 @@ impl Settings {
                 by_unit,
             },
             max_packet,
+            session_interval: secs("session_interval_s")?,
+            session_restate: secs("session_restate_s")?,
+            screen_keep: secs("screen_keep_s")?,
             filters: telemetry::Filters {
                 metrics,
                 filesystems: list(v("filesystems")),

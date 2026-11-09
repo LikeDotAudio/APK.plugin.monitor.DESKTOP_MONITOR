@@ -1,0 +1,332 @@
+{
+  "Screen": {
+    "type": "OcaBin",
+    "id": "50.100.21.2",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "Screen — ${name}",
+      "Fr": "Screen — ${name}",
+      "De": "Screen — ${name}",
+      "Es": "Screen — ${name}"
+    },
+    "blocks": {
+      "A_What": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "What this shows",
+          "Fr": "What this shows",
+          "De": "What this shows",
+          "Es": "What this shows",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "a_name": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Output",
+              "Fr": "Output",
+              "De": "Output",
+              "Es": "Output"
+            },
+            "value_default": "---",
+            "device_state": "name",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "b_resolution": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Resolution",
+              "Fr": "Resolution",
+              "De": "Resolution",
+              "Es": "Resolution"
+            },
+            "value_default": "---",
+            "device_state": "resolution",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 13
+            }
+          },
+          "c_rate": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Refresh",
+              "Fr": "Refresh",
+              "De": "Refresh",
+              "Es": "Refresh"
+            },
+            "value_default": "---",
+            "device_state": "rate",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "d_sizes": {
+            "type": "_TextInput",
+            "label": {
+              "En": "It offers",
+              "Fr": "It offers",
+              "De": "It offers",
+              "Es": "It offers"
+            },
+            "value_default": "---",
+            "device_state": "sizes",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "e_physical": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Size the screen reports",
+              "Fr": "Size the screen reports",
+              "De": "Size the screen reports",
+              "Es": "Size the screen reports"
+            },
+            "value_default": "---",
+            "device_state": "physical",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "f_position": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Position on the desktop",
+              "Fr": "Position on the desktop",
+              "De": "Position on the desktop",
+              "Es": "Position on the desktop"
+            },
+            "value_default": "---",
+            "device_state": "position",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "g_rotation": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Rotation",
+              "Fr": "Rotation",
+              "De": "Rotation",
+              "Es": "Rotation"
+            },
+            "value_default": "---",
+            "device_state": "rotation",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "h_primary": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Primary",
+              "Fr": "Primary",
+              "De": "Primary",
+              "Es": "Primary"
+            },
+            "value_default": "---",
+            "device_state": "primary",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          }
+        }
+      },
+      "B_Change": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Change the resolution",
+          "Fr": "Change the resolution",
+          "De": "Change the resolution",
+          "Es": "Change the resolution",
+          "show_label": true
+        },
+        "layout_columns": 4,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "a_higher": {
+            "type": "_HighVisButton",
+            "device_control": "Higher",
+            "momentary": true,
+            "geometry": {
+              "width": 110,
+              "height": 36,
+              "corner_radius": 6
+            },
+            "cosmetics": {
+              "shape": "rect"
+            },
+            "style": {
+              "active": {
+                "text_color": "#3DDC4A",
+                "rim_color": "#FF9900",
+                "inner_bg_color": "#222222",
+                "glow_intensity": 8
+              },
+              "inactive": {
+                "text_color": "#999999",
+                "rim_color": "#555555",
+                "inner_bg_color": "#2a2a2a",
+                "glow_intensity": 0
+              }
+            },
+            "label_active": "HIGHER",
+            "label_inactive": "HIGHER"
+          },
+          "b_lower": {
+            "type": "_HighVisButton",
+            "device_control": "Lower",
+            "momentary": true,
+            "geometry": {
+              "width": 110,
+              "height": 36,
+              "corner_radius": 6
+            },
+            "cosmetics": {
+              "shape": "rect"
+            },
+            "style": {
+              "active": {
+                "text_color": "#3DDC4A",
+                "rim_color": "#FF9900",
+                "inner_bg_color": "#222222",
+                "glow_intensity": 8
+              },
+              "inactive": {
+                "text_color": "#999999",
+                "rim_color": "#555555",
+                "inner_bg_color": "#2a2a2a",
+                "glow_intensity": 0
+              }
+            },
+            "label_active": "LOWER",
+            "label_inactive": "LOWER"
+          },
+          "c_keep": {
+            "type": "_HighVisButton",
+            "device_control": "Keep",
+            "momentary": true,
+            "geometry": {
+              "width": 110,
+              "height": 36,
+              "corner_radius": 6
+            },
+            "cosmetics": {
+              "shape": "rect"
+            },
+            "style": {
+              "active": {
+                "text_color": "#3DDC4A",
+                "rim_color": "#FF9900",
+                "inner_bg_color": "#222222",
+                "glow_intensity": 8
+              },
+              "inactive": {
+                "text_color": "#999999",
+                "rim_color": "#555555",
+                "inner_bg_color": "#2a2a2a",
+                "glow_intensity": 0
+              }
+            },
+            "label_active": "KEEP",
+            "label_inactive": "KEEP"
+          },
+          "d_back": {
+            "type": "_HighVisButton",
+            "device_control": "Back",
+            "momentary": true,
+            "geometry": {
+              "width": 110,
+              "height": 36,
+              "corner_radius": 6
+            },
+            "cosmetics": {
+              "shape": "rect"
+            },
+            "style": {
+              "active": {
+                "text_color": "#3DDC4A",
+                "rim_color": "#FF9900",
+                "inner_bg_color": "#222222",
+                "glow_intensity": 8
+              },
+              "inactive": {
+                "text_color": "#999999",
+                "rim_color": "#555555",
+                "inner_bg_color": "#2a2a2a",
+                "glow_intensity": 0
+              }
+            },
+            "label_active": "GO BACK",
+            "label_inactive": "GO BACK"
+          },
+          "e_countdown": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Waiting for you",
+              "Fr": "Waiting for you",
+              "De": "Waiting for you",
+              "Es": "Waiting for you"
+            },
+            "value_default": "---",
+            "device_state": "keep",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          },
+          "f_result": {
+            "type": "_TextInput",
+            "label": {
+              "En": "Last change",
+              "Fr": "Last change",
+              "De": "Last change",
+              "Es": "Last change"
+            },
+            "value_default": "---",
+            "device_state": "result",
+            "read_only": true,
+            "layout": {
+              "width": "100%",
+              "font": 12
+            }
+          }
+        }
+      }
+    }
+  }
+}

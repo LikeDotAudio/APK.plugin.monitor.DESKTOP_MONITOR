@@ -1,0 +1,10 @@
+ 0 [NVidia         ]: HDA-Intel - HDA NVidia
+                      HDA NVidia at 0xf5080000 irq 127
+ 2 [Generic        ]: HDA-Intel - HD-Audio Generic
+                      HD-Audio Generic at 0xf6188000 irq 129
+ 3 [Generic_1      ]: HDA-Intel - HD-Audio Generic
+                      HD-Audio Generic at 0xf6180000 irq 130
+ 4 [MicroLab       ]: USB-Audio - Arturia MicroLab
+                      Arturia Arturia MicroLab at usb-0000:0e:00.0-6.3, full speed
+ 5 [AES67          ]: Loopback - Loopback
+                      Loopback 1
