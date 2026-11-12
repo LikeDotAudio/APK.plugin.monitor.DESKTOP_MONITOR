@@ -388,7 +388,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
     let settings = match Settings::load() {
         Ok(s) => s,
         Err(why) => {
-            eprintln!("🛑 [desktop_monitor] config: {why}");
+            apk_plugin_runner::elog!(error, "🛑 [desktop_monitor] config: {why}");
             apk_plugin_runner::loopback::fatal(format!("config: {why}"));
             return;
         }
@@ -401,7 +401,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
             Err(why) => {
                 // An empty or unaddressable kernel hostname: there is no topic
                 // this host could be reported under, so say so and stop.
-                eprintln!("🛑 [desktop_monitor] hostname {hostname:?} is not a topic address: {why}");
+                apk_plugin_runner::elog!(error, "🛑 [desktop_monitor] hostname {hostname:?} is not a topic address: {why}");
                 apk_plugin_runner::loopback::fatal(format!("hostname {hostname:?} is not a topic address: {why}"));
                 return;
             }
@@ -435,7 +435,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
             for event in connection.iter() {
                 if let (Err(why), true) = (&event, up) {
                     up = false;
-                    eprintln!("⚠️  [desktop_monitor] broker session lost: {why}");
+                    apk_plugin_runner::elog!(warn, "⚠️  [desktop_monitor] broker session lost: {why}");
                     if wake_tx.send(Wake::Lost).is_err() {
                         return;
                     }
@@ -494,7 +494,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         // Fixed header (5) + topic length (2) + topic + packet id (2).
         let size = payload.len() + topic.len() + 9;
         if size > max_packet {
-            eprintln!("⚠️  [desktop_monitor] {topic}: {size} B is over max_packet_bytes = {max_packet}; not sent");
+            apk_plugin_runner::elog!(warn, "⚠️  [desktop_monitor] {topic}: {size} B is over max_packet_bytes = {max_packet}; not sent");
             return apk_plugin_runner::loopback::published(false);
         }
         apk_plugin_runner::loopback::published(client.try_publish(topic, settings.qos, retain, payload).is_ok())
@@ -524,7 +524,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         None => (vec![], vec![]),
     };
     for why in &pi_refused {
-        eprintln!("⚠️  [desktop_monitor] PI tree: not published — {why}");
+        apk_plugin_runner::elog!(warn, "⚠️  [desktop_monitor] PI tree: not published — {why}");
     }
     let pi_every = settings.pi_interval.filter(|_| !pi_served.is_empty());
     // THE TIMELINE (src/timeline.rs): every sample of those tables, as deltas,
@@ -533,7 +533,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
         Some(_) => match topics::baremetal("PI", &[hostname.as_str(), apkaudio_contracts::baremetal_telemetry::TIMELINE_LEAF]) {
             Ok(t) => Some(t),
             Err(why) => {
-                eprintln!("⚠️  [desktop_monitor] PI tree: no timeline — {why}");
+                apk_plugin_runner::elog!(warn, "⚠️  [desktop_monitor] PI tree: no timeline — {why}");
                 None
             }
         },
@@ -644,7 +644,7 @@ pub fn run_agent(mqtt_host: &str, mqtt_port: u16) {
                 Ok(Command::Unknown) => {
                     println!("📩 [desktop_monitor] control: {}", String::from_utf8_lossy(&payload));
                 }
-                Err(why) => eprintln!("⚠️  [desktop_monitor] control payload not understood: {why}"),
+                Err(why) => apk_plugin_runner::elog!(warn, "⚠️  [desktop_monitor] control payload not understood: {why}"),
             },
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -685,7 +685,7 @@ impl Goodbye {
         let _ = self.client.try_disconnect();
         match flushed.recv_timeout(self.grace) {
             Ok(()) => println!("👋 [desktop_monitor] shut down cleanly"),
-            Err(_) => eprintln!("⚠️  [desktop_monitor] the goodbye did not leave within {:?}", self.grace),
+            Err(_) => apk_plugin_runner::elog!(warn, "⚠️  [desktop_monitor] the goodbye did not leave within {:?}", self.grace),
         }
     }
 }

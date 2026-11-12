@@ -630,14 +630,14 @@ pub fn run_session_agent(mqtt_host: &str, mqtt_port: u16) {
     let settings = match Settings::load() {
         Ok(s) => s,
         Err(why) => {
-            eprintln!("🛑 [desktop_monitor:session] {why}");
+            apk_plugin_runner::elog!(error, "🛑 [desktop_monitor:session] {why}");
             return;
         }
     };
     let filter = match topics::protocols(PROTO, &["Device"]) {
         Ok(root) => format!("{root}/+/+/{}/+", topics::DEVICE_CONTROL_LEAF),
         Err(e) => {
-            eprintln!("🛑 [desktop_monitor:session] {e:?}");
+            apk_plugin_runner::elog!(error, "🛑 [desktop_monitor:session] {e:?}");
             return;
         }
     };
