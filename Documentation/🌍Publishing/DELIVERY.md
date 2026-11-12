@@ -60,5 +60,12 @@ Tested: `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-deskto
 - **SDK pins at `sdk-v0.7`** (43e7d26) — runner, contracts and `plugin-ci.yml`. Verified 2026-10-31: `git archive HEAD` alone, `cargo test --all-targets` against GitHub — 41 + 1 pass (41 lib + `pi-tree` 1); plugin-ci's compose step reproduced (`plugin-base.yml` + `plugin-volumes.yml` from `sdk-v0.7`, `docker compose config -q`) passes. On GitHub the CI is red on GitHub until the repository secret `APK_DEPS_TOKEN` is set (the crate links the private DATA.ESP32 ocabin (`esp32-v0.2.0`); the 2026-10-31 run fails `cargo test` at `could not read Username`) — needs owner.
 - **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/Cargo.toml`, `SRC/pi-tree/Cargo.toml` take the SDK at `tag = "sdk-v0.9"`; `.github/workflows/ci.yml` calls `plugin-ci.yml@sdk-v0.9`; `apkaudio-ocabin` at `esp32-v0.4.0` (each released on `sdk-v0.9`). Verified 2026-10-31: the tree alone (`git archive`, no `.cargo` patch) against GitHub, `cargo test --workspace --locked` in `SRC` — 41 pass; `cargo test --workspace --locked` in `SRC/pi-tree` — 1 pass; one `apkaudio-contracts` in the lock.
 
+## Delivered 2026-11-11 – 2026-11-12
+
+From this repository's own commits (the commit message is the record):
+
+- pin sdk-v2.4 and the providers re-released on it (ROAD-3731: contracts 2.4.0 published) (`6e27b37`)
+- ROAD-3731: error/warn prints go through apk_plugin_runner::elog! (10 lines) so they reach System/Log/<token>/<level> (`84bb9c3`)
+
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.
