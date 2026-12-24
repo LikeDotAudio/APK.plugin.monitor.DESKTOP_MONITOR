@@ -8,5 +8,6 @@ How to use it and how it is built.
 | Page | What |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture — PLUGIN.DESKTOP_MONITOR |
+| [INTERFACES.md](INTERFACES.md) | APK.plugin.monitor.DESKTOP_MONITOR — interfaces and deployment |
 | [SMOKE.md](SMOKE.md) | Smoke test — PLUGIN.DESKTOP_MONITOR |
 <!-- /wiki:index -->
