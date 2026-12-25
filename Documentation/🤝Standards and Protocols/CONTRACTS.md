@@ -11,7 +11,7 @@ Root: `APK.audio/System/BareMetal/MonitorProbes/{probe_kind}/{hostname}`, built 
 | Topic | Direction | Retained | Payload | Kept by |
 |---|---|---|---|---|
 | `…/telemetry` | publish | no | sections `os`, `cpu`, `memory`, `swap`, `storage`, `network`, `processes`; `v` = 1 | `src/telemetry.rs:33`, `src/lib.rs:82` |
-| `…/status` | publish, and Will | yes | `online` or `offline`, `machine_id`, `mac`, `connected_at`, reason `connection_lost` or `graceful_shutdown` | `src/lib.rs:309`, `:414` |
+| `…/status` | publish, and Will | yes | `online` or `offline`, `machine_id`, `mac`, `connected_at`, reason `connection_lost` or `graceful_shutdown` | `src/lib.rs:311`, `:414` |
 | `…/control` | subscribe | | `{"command":"refresh"|"ping"|"set_interval","value":n}` | `src/lib.rs:355` |
 
 The fixed key sets are in `vectors/probe_documents.json`.
@@ -36,7 +36,7 @@ Root: `APK.audio/System/Protocols/desktop_monitor/Device` (`src/session.rs:35`, 
 | `Sound/{card}/Control/{Verb}` | a retained value is ignored | `Volume`, `Mute`, `Default` |
 | `Screen/{output}/Control/{Verb}` | a retained value is ignored | `Higher`, `Lower`, `Keep`, `Back` |
 
-A device that goes away has each of its leaves emptied (`src/session.rs:505`).
+A device that goes away has each of its leaves emptied (`src/session.rs:507`).
 
 ## Environment variables
 
@@ -114,5 +114,55 @@ The source holds these names. Each one is not a contract, for the reason given.
 | Name | File and line | Why |
 |---|---|---|
 | `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop` | `SRC/src/lib.rs:713` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}` |
+
+## Additions from the line-by-line audit
+
+Paths follow the convention at the top of this page.
+
+### Probe documents
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Telemetry fields | `v`, `timestamp`, `hostname`, `machine_id`, `mac`, `os{system, release, architecture, uptime_sec}`, `cpu{overall_percent, cores_percent, core_count, physical_cores, load_avg, frequency, temperatures}`, `memory`, `swap`, `storage{partitions[], io_rate}`, `network{interfaces, io_rate}`, `processes{total_count}` | `src/telemetry.rs:78-179` |
+| Status fields | `v`, `status`, `hostname`, `machine_id`, `mac`, `probe`, `connected_at`, `at`, `reason`; Will reason `connection_lost`; goodbye `graceful_shutdown` | `src/lib.rs:311`, `:414-423`, `:671` |
+| Control | `set_interval` is not less than `min_interval`; a packet over the maximum is dropped | `src/lib.rs:351`, `:495`, `:639` |
+| Settings check | all keys required except `raise`; `qos` 0 to 2; `max_packet_bytes` at least 10240; `post_every_s` not more than `window_s`; `clock_keys` as `table/key`; `noise_by_unit` as `unit: rel abs` | `src/lib.rs:134-250` |
+
+### PI tree rows
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Row | `{node, key, value, unit?, last_seen}` | `src/pi.rs:53` |
+| Keys | device manifest, host (`uptime`, `load.*`, `cpu.cores`, `memory.used`, `swap.used`, `processes`), `{mount}.fstype/.size/.used`, time (`utc`, `synchronised`, `max_error`, `est_error`), `{if}.state/.mac/.mtu/.speed/.ipv4`, `{if}.rx/.tx`, `nameserver.N`, `search.N` | `src/pi.rs:153-232` |
+| Timeline | `{v:1, node, from, to, interval_s, window_s, post_every_s, samples, baseline, deltas[{t, table, key, value, unit?}]}` | `src/timeline.rs:121-189` |
+
+### Sound and screen
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Subscription | `Device/+/+/Control/+`, QoS 1, not retained only | `src/session.rs:637-672` |
+| Sound leaves | `last_online`, `name`, `model`, `kind`, `state`, `feeds`, `also`, `volume`, `mute`, `default_output`, `result`, `usable` | `src/session.rs:755-766` |
+| Screen leaves | `name`, `model`, `resolution`, `rate`, `physical`, `position`, `rotation`, `primary`, `sizes`, `keep`, `result`, `usable` | `src/session.rs:776-788` |
+| `usable` | `{ok, label?, why?, at}`; other characters in a key become `_` | `src/session.rs:109` |
+
+### Host, environment and library
+
+| Contract | Detail | Kept at |
+|---|---|---|
+| Files | `/host/etc/machine-id`, `/etc/machine-id`, `/proc/net/route`, `/sys/class/net/*/address`, `/host/etc/resolv.conf`, device tree and DMI, `/proc/uptime`, `adjtimex` | `src/identity.rs:31-40`, `src/host.rs:437-458` |
+| Environment set or read | `HOME`, `PULSE_SERVER`, `PULSE_RUNTIME_PATH`, `DISPLAY`, `XAUTHORITY` | `src/session.rs:355`, `:382-406` |
+| Exports | `run_agent`, `run_session_agent`, `TARGET` = `MonitorProbes`, `DOCUMENT_VERSION` 1; crate `pi-tree`: `TREE`, `DOMAINS`; panels `Sound/+`, `Screen/+` | `src/lib.rs:82`, `pi-tree/src/lib.rs`, `gui/manifest.json` |
+
+## Audit coverage
+
+**Read line by line** (20 files): `.gitignore`, `Docker/docker-compose.yml`, `SRC/Cargo.toml`, `SRC/agent.toml`, `SRC/config.ini`, `SRC/gui/manifest.json`, `SRC/pi-tree/Cargo.toml`, `SRC/pi-tree/build.rs`, `SRC/pi-tree/src/lib.rs`, `SRC/pi-tree/sync.py`, `SRC/src/bin/apk-desktop-monitor.rs`, `SRC/src/host.rs`, `SRC/src/identity.rs`, `SRC/src/lib.rs`, `SRC/src/pi.rs`, `SRC/src/procfs.rs`, `SRC/src/self_test.rs`, `SRC/src/session.rs`, `SRC/src/telemetry.rs`, `SRC/src/timeline.rs`.
+
+Limit of that reading: blank lines, comment-only `//` lines, lines that hold only a closing bracket, and inline `#[cfg(test)]` modules were left out. A line was cut at 300 characters.
+
+**Scanned by script only** for widget types and topics: `SRC/gui/screen/screen.json`, `SRC/gui/sound/sound.json`.
+
+**Read in part** (the first lines, as a sample): `SRC/vectors/probe_documents.json`, `SRC/vectors/session/pactl_sinks.json`, `SRC/pi-tree/PI.json`, `SRC/pi-tree/TIME/RTC HAT/RTC HAT.json`.
+
+**Not read:** `.github/workflows/ci.yml`, `SRC/pi-tree/HOST/Boot and Provisioning/Boot and Provisioning.json`, `SRC/pi-tree/HOST/Docker Compose Stack/Docker Compose Stack.json`, `SRC/pi-tree/HOST/Filesystem Layout/Filesystem Layout.json`, `SRC/pi-tree/HOST/HOST.json`, `SRC/pi-tree/HOST/Headless Access/Headless Access.json`, `SRC/pi-tree/HOST/Systemd Services/Systemd Services.json`, `SRC/pi-tree/HOST/Users and Permissions/Users and Permissions.json`, `SRC/pi-tree/HOST/Watchdog and Auto Restart/Watchdog and Auto Restart.json`, `SRC/pi-tree/IDENTITY/Device Manifest/Device Manifest.json`, `SRC/pi-tree/IDENTITY/IDENTITY.json`, `SRC/pi-tree/IDENTITY/Role Profile/Role Profile.json`, `SRC/pi-tree/IDENTITY/Room and Rack Tag/Room and Rack Tag.json`, `SRC/pi-tree/IDENTITY/Site Map/Site Map.json`, `SRC/pi-tree/NETWORK/Bandwidth Monitor/Bandwidth Monitor.json`, `SRC/pi-tree/NETWORK/DHCP Server/DHCP Server.json`, `SRC/pi-tree/NETWORK/DNS Resolver/DNS Resolver.json`, `SRC/pi-tree/NETWORK/Firewall/Firewall.json`, `SRC/pi-tree/NETWORK/Interfaces and VLANs/Interfaces and VLANs.json`, `SRC/pi-tree/NETWORK/Link Redundancy/Link Redundancy.json`, `SRC/pi-tree/NETWORK/Multicast IGMP/Multicast IGMP.json`, `SRC/pi-tree/NETWORK/NETWORK.json`, `SRC/pi-tree/NETWORK/Packet Capture/Packet Capture.json`, `SRC/pi-tree/NETWORK/VPN Tunnel/VPN Tunnel.json`, `SRC/pi-tree/TIME/Chrony NTP Server/Chrony NTP Server.json`, `SRC/pi-tree/TIME/GPS and PPS/GPS and PPS.json`, `SRC/pi-tree/TIME/PTP ptp4l/PTP ptp4l.json`, `SRC/pi-tree/TIME/Scheduler and Cron/Scheduler and Cron.json`, `SRC/pi-tree/TIME/TIME.json`, `SRC/vectors/session/asound_cards.txt`, `SRC/vectors/session/pactl_cards.json`, `SRC/vectors/session/xrandr.txt`.
 
 *Part of APK.audio. MIT Licence.*
