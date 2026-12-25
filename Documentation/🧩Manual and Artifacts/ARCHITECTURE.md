@@ -40,3 +40,7 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 ## Tests
 
 `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-desktop-monitor` — checked 2026-10-30: 35 passed (+1), incl. `the_telemetry_document_is_the_declared_shape` and `the_status_document_is_the_declared_shape`.
+
+## Sound cards, screens and the timeline
+
+`src/session.rs` is the second half of the agent: it presents each sound card and screen as a device under `…/Protocols/desktop_monitor/Device/{Sound,Screen}/` with its panel (`gui/`), and obeys `Volume`, `Mute`, `Default`, `Higher`, `Lower`, `Keep`, `Back`. `src/timeline.rs` posts the PI tables' changes as one `BareMetalTimeline` every `post_every_s`.
