@@ -107,4 +107,12 @@ The container `Plugin-DESKTOP_MONITOR` has `pid: host`, host network, profile `d
 | `APK.audio/System/Log/desktop_monitor/{level}` | publish | no | contract `LogLine`: every line the runner or `elog!` prints | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:5`, `:273` |
 | `APK.audio/System/Problems/desktop_monitor/{key}` | publish, clear | yes | contract `ProblemRecord`: raised while a fault lasts | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:177`, `:185` |
 
+## Names in the source that are not contracts
+
+The source holds these names. Each one is not a contract, for the reason given.
+
+| Name | File and line | Why |
+|---|---|---|
+| `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop` | `SRC/src/lib.rs:713` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}` |
+
 *Part of APK.audio. MIT Licence.*
