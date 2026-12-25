@@ -75,4 +75,36 @@ The binary is built on `apk-plugin-runner` (the `APK.plugin.SDK` repository). Th
 | Loopback telemetry | `GET /status` and `GET /telemetry` on `127.0.0.1:8198`; `APK_TELEMETRY_PORT` moves it, `0` turns it off | `SRC` `agent.toml` `[telemetry]`, `DISCOVERY.Engine/SRC/RUNNER/src/loopback.rs:53` |
 | Device panels, retained | `APK.audio/System/Gui/Panels/<key>`, built from `gui/manifest.json` and its template | `DISCOVERY.Engine/SRC/RUNNER/src/panels.rs:92` |
 
+## Control values and results
+
+| Item | Contract | Kept by |
+|---|---|---|
+| Control value | a bare number or word, or `{"value": …}`; `ON`, `TRUE`, `OFF`, `FALSE` and booleans are 1 or 0 | `src/session.rs:298` |
+| `Volume` | 0 to 100 | `src/session.rs:332` |
+| `Mute` | 0 or 1 | `src/session.rs:549` |
+| `Default`, `Higher`, `Lower`, `Keep`, `Back` | act on a value that is not 0 | `src/session.rs:560`, `:606` |
+| `Higher`, `Lower` | revert after `screen_keep_s` unless `Keep` comes | `config.ini` |
+| `{key}/result` | the text of the last action, read back from the system; `⚠` marks a failure | `src/session.rs:765`, `:787` |
+| Probe `…/control` | `command` or `action`; `set_interval` takes `value` in seconds | `src/lib.rs:351` |
+
+## Host tools and container
+
+The agent runs `pactl` (`info`, `list cards`, `list sinks`, `set-sink-volume`, `set-sink-mute`, `set-default-sink`) and `xrandr` (`--current`, `--output … --mode … --rate …`) with no shell and a 5 s limit (`src/session.rs:351`). It uses the sockets `/run/user/<uid>/pulse/native` and `/tmp/.X11-unix` of the host (`src/session.rs:345`, `:392`).
+
+The container `Plugin-DESKTOP_MONITOR` has `pid: host`, host network, profile `desktop`, and binds the host `/` to `/host` read only (`Docker/docker-compose.yml`).
+
+## File formats
+
+| File | Contract |
+|---|---|
+| `pi-tree/**/<module>.json` | a copy of the DATA.PI manifests; `python3 pi-tree/sync.py [--check] [path]` copies or compares it, exit 1 on a difference |
+| `gui/manifest.json` | families `sound` and `screen` with the templates `gui/sound/sound.json` and `gui/screen/screen.json` |
+
+## Log lines and problem records (shared runner)
+
+| Topic | Direction | Retained | Content | Kept by (engine tree) |
+|---|---|---|---|---|
+| `APK.audio/System/Log/desktop_monitor/{level}` | publish | no | contract `LogLine`: every line the runner or `elog!` prints | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:5`, `:273` |
+| `APK.audio/System/Problems/desktop_monitor/{key}` | publish, clear | yes | contract `ProblemRecord`: raised while a fault lasts | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:177`, `:185` |
+
 *Part of APK.audio. MIT Licence.*
