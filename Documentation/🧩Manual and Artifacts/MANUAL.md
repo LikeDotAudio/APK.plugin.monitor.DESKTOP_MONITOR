@@ -36,7 +36,7 @@ The plugin ships a panel template for a screen and one for a sound card.
 
 ![Shipped sound panel template](../%F0%9F%93%B8Shots/panel-sound.png)
 
-The pictures show the shipped templates with no device. The Touch Panel Builder draws them. The header says that nothing is sent.
+The pictures show the shipped templates with no device. The Touch Panel Builder draws them. The header says that the panel sends nothing.
 
 ## Operate
 
